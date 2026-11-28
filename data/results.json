@@ -1,9 +1,20 @@
 {
  "source": "https://api.taiwanlottery.com/TLCAPIWeB/Lottery/Daily539Result",
  "note": "官方內部端點資料；僅供紀錄對獎，請以台灣彩券公告為準。",
- "updated": "2026-11-28T03:22:47+08:00",
- "latestDate": "2026-11-27",
+ "updated": "2026-11-29T02:00:00+08:00",
+ "latestDate": "2026-11-28",
  "draws": [
+  {
+   "issue": "115288",
+   "date": "2026-11-28",
+   "numbers": [
+    4,
+    12,
+    17,
+    28,
+    34
+   ]
+  },
   {
    "issue": "115287",
    "date": "2026-11-27",
