@@ -19,6 +19,7 @@ let drawsShown = 40;
 let drawsQuery = '';
 let syncState = { status: 'idle', msg: '' };
 let arenaTab = 'today';
+let serverArena = []; // 伺服器鎖定的擂台紀錄（近 7 期冠軍用，手機與電腦一致）
 let arenaBt = null; // 擂台歷史回測（僅記憶體）
 
 const NOTICE = `<div class="card notice"><b>請先讀這段：</b>開獎是彼此獨立的隨機事件，<b>沒有任何選號方法能提高中獎機率</b>。本 App 只負責<b>紀錄、對獎與花費管理</b>，不是預測工具，也不含任何「AI 預測」。長期買彩券的期望值是負的，請只用玩樂預算。</div>`;
@@ -117,6 +118,7 @@ async function mergeServerArena() {
     if (!r.ok) return;
     const j = await r.json();
     if (!Array.isArray(j.entries)) return;
+    serverArena = j.entries.filter(se => se && /^\d{4}-\d{2}-\d{2}$/.test(se.drawDate) && A.entryCounts(se));
     let changed = false;
     for (const se of j.entries) {
       if (!se || !/^\d{4}-\d{2}-\d{2}$/.test(se.drawDate) || !A.entryCounts(se)) continue;
@@ -524,6 +526,27 @@ function liveCurve(settled) {
   }));
   return { dates: chrono.map(s => s.date), byId };
 }
+function championCard(date, localEntry) {
+  const src = serverArena.length ? serverArena : S.state.arena.entries.filter(x => x.source === 'server');
+  const ch = A.weekChampion(src, drawMap);
+  if (!ch) return '';
+  const se = serverArena.find(x => x.drawDate === date);
+  const e = se || localEntry;
+  const dateRange = `${shortDate(ch.dates[0])} ～ ${shortDate(ch.dates[ch.dates.length - 1])}`;
+  const one = id => {
+    const row = ch.rows.find(r => r.id === id);
+    const picks = e?.picks?.[id];
+    const combos = picks ? A.pairCombos(picks) : [];
+    return `<div class="focus-combo" style="display:block"><div class="row between"><span class="sname">${A.nameOf(id)}</span><span class="tag ok">近${ch.dates.length}期中 ${row.total} 顆・二合 ${row.pairDays} 天</span></div>
+      ${picks ? `<div class="small-print" style="margin-top:6px">今天選的 4 碼</div>${balls(picks, { small: true })}
+      <div class="small-print" style="margin-top:6px">6 組二合（每組 25 元）</div>
+      <div class="row" style="flex-wrap:wrap;gap:6px 4px;margin-top:4px">${combos.map(c => `<span class="tag" style="font-size:15px;padding:4px 10px">${A.fmtCombo(c)}</span>`).join('')}</div>` : '<div class="small-print">今天的選號還沒鎖定</div>'}</div>`;
+  };
+  return `<div class="card focus-card"><h2 style="margin:0 0 6px">🏆 近 ${ch.dates.length} 期冠軍${ch.ids.length > 1 ? `（${ch.ids.length} 個同分）` : ''}</h2>
+    <div class="small-print">統計 ${dateRange} 共 ${ch.dates.length} 個開獎日（只算伺服器鎖定的選號），命中顆數加總最多者；同分先比二合天數，再比全部紀錄的總命中。</div>
+    ${ch.ids.map(one).join('')}
+    <div class="alert info" style="margin-top:8px">一天 150 元（6 組二合）${se || !e ? '' : '・這是這台裝置自己選的號，伺服器還沒鎖定'}</div></div>`;
+}
 function renderArena() {
   const seg = `<div class="seg" role="tablist">${[['today', '今日選號'], ['live', '即時排行'], ['bt', '歷史回測']].map(([k, n]) => `<button data-aseg="${k}" aria-pressed="${arenaTab === k}">${n}</button>`).join('')}</div>`;
   const intro = `<div class="card"><h2>🏟️ 策略擂台</h2><div class="small-print" style="font-size:13px">每期每個策略自動選 <b>4 碼</b>（模擬、不花錢），開獎後自動算命中顆數（4 碼中了幾顆開獎號碼），看誰命中最多。<b>純隨機 4 碼的理論平均命中是 20/39 ≈ ${A.MEAN4.toFixed(4)} 顆</b>；任何策略要算「真的比較好」，必須在多重比較校正後顯著高於它。</div></div>`;
@@ -536,7 +559,7 @@ function renderArena() {
     const todayList = e ? strategiesByRate(Object.keys(e.picks)) : [];
     const stratCards = todayList.map(s => `<div class="pickcard"><div class="row between"><span><span class="sname">${s.name}</span> <span class="tag">${fmtHitPct(rates[s.id])}</span> <span class="tag ${s.kind === 'baseline' ? '' : 'ok'}">${s.kind === 'baseline' ? '基準' : s.kind === 'original' ? '原版' : '新'}</span></span><button class="small" data-act="acopy" data-id="${s.id}">📋 複製</button></div>
         <div class="small-print">${s.desc}</div>${balls(e.picks[s.id], { small: true, hit: todayDraw ? e.picks[s.id].filter(n => todayDraw.numbers.includes(n)) : [] })}</div>`).join('');
-    body = e ? `${todayFocus(e.picks, todayDraw && todayDraw.numbers)}
+    body = e ? `${championCard(date, e)}${todayFocus(e.picks, todayDraw && todayDraw.numbers)}
       <div class="row between" style="margin:8px 0 4px"><span class="sname">${fmtDate(date)}</span><span class="tag ok">已自動鎖定</span></div>
       <details class="card" id="arena-all-strats"><summary>展開看全部策略</summary>
       <div class="small-print">鎖定於 ${new Date(e.lockedAt).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false })}（台灣時間）・指紋 <code>${e.fp}</code>・使用到 ${e.histLast || '—'} 為止的 ${e.histCount} 期資料（只看過去）・命中率＝平均命中 ÷ 4</div>

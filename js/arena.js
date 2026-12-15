@@ -372,3 +372,39 @@ export function settleEntries(entries, drawMap) {
   for (const id of ORIG_IDS) if (!dist[id].some(Boolean)) delete dist[id]; // 還沒有已開獎紀錄的「你的策略」不列入檢定
   return { dist, settled };
 }
+
+// ---------- 近 7 期冠軍 ----------
+export const CHAMP_DAYS = 7;
+/** 兩兩組合（二合）：4 碼 → 6 組，由小到大 */
+export function pairCombos(nums = []) {
+  const a = [...nums].sort((x, y) => x - y), out = [];
+  for (let i = 0; i < a.length; i++) for (let j = i + 1; j < a.length; j++) out.push([a[i], a[j]]);
+  return out;
+}
+export const fmtCombo = c => c.map(n => String(n).padStart(2, '0')).join('-');
+/**
+ * 近 N 期冠軍：只看「伺服器鎖定、已開獎」的最近 N 天，每個策略加總命中顆數；
+ * 同分比 ≥2 顆的天數（二合天數），再同分比全部紀錄的總命中顆數；仍同分就全部列出。
+ * 回傳 { ids:[冠軍 id...], rows:[{id,total,pairDays,allTotal}...由高到低], dates:[...] }；沒有資料回 null。
+ */
+export function weekChampion(entries, drawMap, days = CHAMP_DAYS) {
+  const done = (entries || []).filter(e => e && entryCounts(e) && drawMap.get(e.drawDate))
+    .sort((a, b) => (a.drawDate < b.drawDate ? -1 : 1));
+  const recent = done.slice(-days);
+  if (!recent.length) return null;
+  const ids = ARENA_IDS.filter(id => recent.every(e => countedIds(e).includes(id)));
+  if (!ids.length) return null;
+  const rows = ids.map(id => {
+    let total = 0, pairDays = 0, allTotal = 0;
+    for (const e of done) {
+      if (!countedIds(e).includes(id)) continue;
+      const h = hits(e.picks[id], drawMap.get(e.drawDate).numbers);
+      allTotal += h;
+      if (recent.includes(e)) { total += h; if (h >= 2) pairDays++; }
+    }
+    return { id, total, pairDays, allTotal };
+  }).sort((a, b) => (b.total - a.total) || (b.pairDays - a.pairDays) || (b.allTotal - a.allTotal) || (ARENA_IDS.indexOf(a.id) - ARENA_IDS.indexOf(b.id)));
+  const top = rows[0];
+  const champs = rows.filter(r => r.total === top.total && r.pairDays === top.pairDays && r.allTotal === top.allTotal).map(r => r.id);
+  return { ids: champs, rows, dates: recent.map(e => e.drawDate) };
+}

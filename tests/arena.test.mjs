@@ -225,3 +225,20 @@ console.log('repeat box ok');
   assert.equal(f24hit.tripHit, true);
 }
 console.log('today focus ok');
+// 近 7 期冠軍
+{
+  const all = rd('arena_picks.json').entries;
+  const champ = d => A.weekChampion(all.filter(e => e.drawDate < d), map);
+  for (const d of ['2026-12-11', '2026-12-12', '2026-12-14']) assert.deepEqual(champ(d).ids, ['o_hot'], d);
+  assert.equal(champ('2026-12-10').ids.length, 2); // o_hot、o_random 完全同分
+  const c15 = champ('2026-12-15');
+  assert.deepEqual(c15.ids, ['o_hotcold']);
+  assert.deepEqual(c15.rows[0], { id: 'o_hotcold', total: 7, pairDays: 2, allTotal: 31 });
+  const e15 = all.find(e => e.drawDate === '2026-12-15');
+  if (e15) assert.equal(A.pairCombos(e15.picks.o_hotcold).length, 6);
+  assert.equal(A.fmtCombo([5, 21]), '05-21');
+  assert.deepEqual(A.pairCombos([32, 5, 21, 7]).map(A.fmtCombo), ['05-07', '05-21', '05-32', '07-21', '07-32', '21-32']);
+  assert.equal(A.weekChampion([], map), null);
+}
+console.log('week champion ok');
+
