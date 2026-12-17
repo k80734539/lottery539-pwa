@@ -1,0 +1,49 @@
+name: today-picks
+
+# 「今日」3 組（預設沒買）：開獎號碼一進來就替下一期選好。
+# 觸發：results.json 被推上來（手動補開獎）、晚上 21:00–23:45 每 15 分鐘檢查一次。
+# 一定要等當期開獎號碼進來才選（REQUIRE_LATEST）；早上 10:00 的 arena-picks 仍會補一次。
+on:
+  push:
+    paths:
+      - data/results.json
+  schedule:
+    - cron: '*/15 13-15 * * 1-6'   # 週一至週六 21:00–23:45 台灣時間
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-results
+  cancel-in-progress: false
+
+jobs:
+  today:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Refresh results first (best effort)
+        run: python scripts/update_results.py --months 2 || true
+      - name: Pick next 今日 3 組 after draw
+        run: REQUIRE_LATEST=1 node scripts/today_picks.mjs
+      - name: Commit data if changed
+        run: |
+          if [ -n "$(git status --porcelain data/results.json data/today_picks.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add data/results.json data/today_picks.json
+            git commit -m "data: today picks $(TZ=Asia/Taipei date +%F)"
+            git pull --rebase && git push
+          else
+            echo "No changes."
+          fi
