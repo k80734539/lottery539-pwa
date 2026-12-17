@@ -1,3 +1,4 @@
+import { preferBatch } from './logic.js';
 // 跨裝置同步：逐筆合併（last-write-wins），刪除用墓碑，絕不整批刪除。
 // 純函式（stamp / toDoc / mergeDocs / applyDoc）不碰網路，方便測試；gist* 才連 GitHub。
 export const MAX_TOMBS_PER_SAVE = 3; // 一次存檔若「消失」超過 3 筆，視為異常，不產生刪除墓碑
@@ -47,6 +48,8 @@ export function mergeDocs(a, b) {
     let rec, t;
     if (ta >= tb && ta >= 0) { rec = a.records[k]; t = ta; } else if (tb >= 0) { rec = b.records[k]; t = tb; }
     // 擂台紀錄一旦鎖定不該改；兩邊都有時保留較早鎖定的（較誠實）
+    // 今日批次：使用者自己的版本（自己鎖定、動過）優先於沒動過的伺服器自動選號
+    if (k.startsWith('b:') && ta >= 0 && tb >= 0) rec = preferBatch(rec, rec === a.records[k] ? b.records[k] : a.records[k]);
     if (k.startsWith('a:') && ta >= 0 && tb >= 0) { const ra = a.records[k], rb = b.records[k]; rec = (Date.parse(rb.lockedAt) < Date.parse(ra.lockedAt)) ? rb : ra; }
     if (rec !== undefined && (!tomb || t > tomb)) { out.records[k] = rec; out.meta[k] = t; }
     else if (tomb) out.tomb[k] = tomb;

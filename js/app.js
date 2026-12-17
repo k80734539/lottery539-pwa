@@ -74,6 +74,7 @@ async function sync(manual = false) {
   } catch (e) { /* 官網失敗：保留 results.json／已存資料 */ }
   await mergeServerArena();
   await mergeServerLehe();
+  await mergeServerToday();
   await ensureArena();
   render();
 }
@@ -134,6 +135,26 @@ async function mergeServerArena() {
     }
     if (changed) S.save();
   } catch {}
+}
+
+let serverToday = []; // 伺服器每日自動產生的「今日」3 組
+/** 採用伺服器每日自動產生的「今日」選號：下一期沒有或只是沒動過的草稿就採用（鎖定、全部沒買）；過去日期只補本機沒有的。 */
+async function mergeServerToday() {
+  try {
+    const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 8000);
+    const r = await fetch('data/today_picks.json?t=' + Date.now(), { cache: 'no-store', signal: ctl.signal }); clearTimeout(to);
+    if (!r.ok) return;
+    const j = await r.json();
+    if (!Array.isArray(j.entries)) return;
+    serverToday = j.entries.filter(L.serverTodayValid);
+    applyServerToday();
+  } catch {}
+}
+function applyServerToday() {
+  if (!serverToday.length) return;
+  const before = JSON.stringify(S.state.batches);
+  const next = L.adoptServerToday(S.state.batches, serverToday, L.nextDrawDate());
+  if (JSON.stringify(next) !== before) { S.state.batches = next; S.save(); }
 }
 
 /** 合併伺服器每日鎖定的樂合建議②：本機尚無同 id 就補上；不覆寫已有紀錄；bought 固定 false（可之後手動勾有買）。 */
@@ -314,7 +335,8 @@ function renderToday() {
   view.innerHTML = `${NOTICE}
   <div class="card"><div class="row between"><h2 style="margin:0">下一期：${fmtDate(date)}</h2>${locked ? '<span class="tag ok">已鎖定</span>' : '<span class="tag">草稿</span>'}</div>
     <div class="muted">鎖定截止 20:30（台灣時間）· <b id="cd"></b></div>
-    <div class="muted">本期預計花費 ${L.money(bought)}（每組 NT$${L.PRICE}）</div></div>
+    <div class="muted">本期預計花費 ${L.money(bought)}（每組 NT$${L.PRICE}）</div>
+    <div class="small-print">🤖 每天自動選號，預設沒買${batch?.source === 'server' && !batch.userEdited ? '（本期由伺服器自動選號）' : ''}</div></div>
   <div class="card">${body}</div>
   <div class="card">${budgetBlock(L.monthOf(date), locked ? 0 : bought)}</div>
   <p class="small-print">冷熱混合與覆蓋最大化只是不同的「選號風格」，用來做對照實驗；它們跟純隨機的中獎機率相同。實際投注截止時間請以彩券行／台灣彩券公告為準。</p>`;
@@ -348,6 +370,7 @@ async function doLock(date) {
     toast('⚠️ 已超過本月預算 80%');
   }
   b.lockedAt = new Date().toISOString();
+  L.markUserEdit(b);
   b.fp = await L.fingerprint(b.drawDate, b.sets, b.lockedAt);
   S.save(); toast('已鎖定'); render();
 }
@@ -360,20 +383,21 @@ function onTodayClick(e) {
   const hist = drawChrono.map(d => d.numbers);
   if (act === 'gen') {
     const b = ensureDraft(date);
-    b.sets = L.generateBatch(hist, rng).map(s => ({ ...s, bought: true }));
+    b.sets = L.generateBatch(hist, rng).map(s => ({ ...s, bought: false }));
+    L.markUserEdit(b);
     S.save(); render();
   } else if (act === 'manual-new') {
-    pickerSheet({ title: '手動輸入號碼', onSave: nums => { const b = ensureDraft(date); b.sets.push({ numbers: nums, strategy: 'manual', bought: true }); S.save(); render(); } });
+    pickerSheet({ title: '手動輸入號碼', onSave: nums => { const b = ensureDraft(date); b.sets.push({ numbers: nums, strategy: 'manual', bought: false }); L.markUserEdit(b); S.save(); render(); } });
   } else if (act === 'reroll') {
     const b = batchOf(date); const s = b.sets[i];
     if (s.strategy === 'manual') {
-      pickerSheet({ title: `修改第 ${i + 1} 組`, initial: s.numbers, onSave: nums => { s.numbers = nums; S.save(); render(); } });
+      pickerSheet({ title: `修改第 ${i + 1} 組`, initial: s.numbers, onSave: nums => { s.numbers = nums; L.markUserEdit(b); S.save(); render(); } });
     } else {
       const others = b.sets.filter((_, k) => k !== i).map(x => x.numbers);
-      s.numbers = L.regenerateSet(s.strategy, hist, rng, others); S.save(); render();
+      s.numbers = L.regenerateSet(s.strategy, hist, rng, others); L.markUserEdit(b); S.save(); render();
     }
   } else if (act === 'del') {
-    batchOf(date).sets.splice(i, 1); S.save(); render();
+    L.markUserEdit(batchOf(date)).sets.splice(i, 1); S.save(); render();
   } else if (act === 'copy') {
     copyText(L.fmtNums(batchOf(date).sets[i].numbers));
   } else if (act === 'copyall') {
@@ -385,7 +409,7 @@ function onTodayClick(e) {
 function onTodayChange(e) {
   const t = e.target.closest('[data-act=bought]'); if (!t) return;
   const b = batchOf(L.nextDrawDate()); if (!b || b.lockedAt) return;
-  b.sets[+t.dataset.i].bought = t.checked; S.save(); render();
+  b.sets[+t.dataset.i].bought = t.checked; L.markUserEdit(b); S.save(); render();
 }
 
 // ---------- 紀錄 ----------
@@ -422,7 +446,7 @@ async function onRecordsClick(e) {
   if (t.dataset.act === 'delbatch' && !b.lockedAt) { if (await confirmSheet('<p>確定刪除這筆草稿？</p>', '刪除')) { S.state.batches = S.state.batches.filter(x => x !== b); S.save(); render(); } }
   if (t.dataset.act === 'togglebuy') {
     const allBought = b.sets.every(s => s.bought !== false);
-    b.sets.forEach(s => (s.bought = !allBought)); S.save(); render(); toast(allBought ? '改為「沒買」（不計花費）' : '改為「有買」');
+    b.sets.forEach(s => (s.bought = !allBought)); L.markUserEdit(b); S.save(); render(); toast(allBought ? '改為「沒買」（不計花費）' : '改為「有買」');
   }
 }
 
@@ -947,6 +971,7 @@ async function cloudSync(manual = false) {
     const local = Y.toDoc(S.state);
     const merged = Y.mergeDocs(local, remote);
     if (!Y.sameDoc(merged, { v: 1, records: local.records, meta: local.meta, tomb: local.tomb })) { Y.applyDoc(S.state, merged); S.save(true); rebuild(); }
+    applyServerToday();
     let gid = id;
     if (!remote || !Y.sameDoc(merged, remote)) gid = await Y.gistPush(c.token, id, merged);
     gset({ gistId: gid, last: new Date().toISOString(), err: null });

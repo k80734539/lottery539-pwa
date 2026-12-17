@@ -248,3 +248,49 @@ export async function fingerprint(drawDate, sets, lockedAt) {
   let h = 5381; for (const c of text) h = ((h << 5) + h + c.charCodeAt(0)) >>> 0;
   return h.toString(16).padStart(8, '0');
 }
+
+// ---------- 伺服器每日自動選號（今日） ----------
+/** 伺服器今日批次是否有效：至少 1 組、每組 5 碼合法、20:30 前產生 */
+export function serverTodayValid(e) {
+  return !!e && /^\d{4}-\d{2}-\d{2}$/.test(e.drawDate) && Array.isArray(e.sets) && e.sets.length > 0
+    && e.sets.every(s => s && validNumbers(s.numbers) && ['random', 'hotcold', 'coverage'].includes(s.strategy))
+    && !isNaN(Date.parse(e.lockedAt)) && new Date(e.lockedAt) < cutoffInstant(e.drawDate);
+}
+const fromServer = b => !!b && (b.source === 'server' || b.serverSets !== undefined);
+function serverBatch(e) {
+  return { drawDate: e.drawDate, createdAt: e.lockedAt, lockedAt: e.lockedAt, fp: e.fp || null, source: 'server',
+    sets: e.sets.map(s => ({ strategy: s.strategy, numbers: s.numbers.slice().sort((a, b) => a - b), bought: false })) };
+}
+/**
+ * 採用伺服器每日自動產生的「今日」選號。回傳新的 batches 陣列。
+ * - 下一期：本機沒有、或只是「沒動過的草稿」（未鎖定、沒有手動組、沒重抽／移除／改勾選）才採用；採用後鎖定、全部沒買。
+ * - 過去日期：本機沒有該日批次才補上（回補）。
+ * - 使用者自己鎖定的、有手動組的、動過的，一律不覆寫。
+ */
+export function adoptServerToday(batches, entries, nextDate) {
+  const out = (batches || []).slice();
+  for (const e of entries || []) {
+    if (!serverTodayValid(e) || e.drawDate > nextDate) continue;
+    const i = out.findIndex(b => b && b.drawDate === e.drawDate);
+    if (i < 0) { out.push(serverBatch(e)); continue; }
+    if (e.drawDate !== nextDate) continue; // 過去日期只補沒有的
+    const b = out[i];
+    if (!b || b.lockedAt || b.userEdited || fromServer(b)) continue;
+    if ((b.sets || []).some(s => s.strategy === 'manual')) continue;
+    out[i] = serverBatch(e);
+  }
+  return out;
+}
+/** 使用者在已採用的伺服器選號上做了修改（重抽、勾選有買等）：之後同步時以使用者的版本為準 */
+export function markUserEdit(b) {
+  if (!b) return b;
+  b.userEdited = true;
+  if (b.source === 'server' && b.serverSets === undefined) b.serverSets = b.sets.map(s => ({ ...s, numbers: s.numbers.slice() }));
+  return b;
+}
+/** 雲端同步合併時，今日批次兩邊都有：使用者自己的版本優先於「沒動過的伺服器版本」。 */
+export function preferBatch(a, b) {
+  const pure = x => fromServer(x) && !x.userEdited;
+  if (pure(a) && !pure(b)) return b;
+  return a;
+}

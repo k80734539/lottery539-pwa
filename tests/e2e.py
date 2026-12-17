@@ -75,7 +75,9 @@ with sync_playwright() as p:
     # 預算超過：cap=300，已承諾 150+ 本期 150 =300 ->再鎖會超過? 今日產生 3 組 = 150 -> total 300 not over; 設 cap 200
     page.click('[data-tab=settings]'); page.fill('#cap', '200'); page.dispatch_event('#cap', 'change')
     page.click('[data-tab=today]'); page.wait_for_timeout(200)
-    page.click('[data-act=gen]'); page.click('[data-act=lock]'); page.wait_for_timeout(300)
+    page.click('[data-act=gen]'); check(page.locator('[data-act=bought]:checked').count() == 0, '新產生的組預設沒買')
+    for i in range(page.locator('[data-act=bought]').count()): page.locator('[data-act=bought]').nth(i).check()
+    page.click('[data-act=lock]'); page.wait_for_timeout(300)
     check('超過每月預算' in page.inner_text('#sheet'), '超過預算時要求再確認')
     page.screenshot(path='/tmp/s7_budget.png')
     page.click('#cs-no'); check('不可再修改' not in page.inner_text('#view'), '取消後未鎖定')

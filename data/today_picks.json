@@ -1,0 +1,49 @@
+{
+ "note": "伺服器每日自動產生的「今日」3 組選號（GitHub Actions，開獎日 20:30 前），預設沒買。",
+ "entries": [
+  {
+   "drawDate": "2026-12-17",
+   "lockedAt": "2026-12-17T08:56:20.989Z",
+   "histLast": "2026-12-16",
+   "histCount": 1394,
+   "sets": [
+    {
+     "strategy": "hotcold",
+     "numbers": [
+      3,
+      6,
+      8,
+      14,
+      27
+     ],
+     "bought": false
+    },
+    {
+     "strategy": "random",
+     "numbers": [
+      3,
+      4,
+      8,
+      17,
+      32
+     ],
+     "bought": false
+    },
+    {
+     "strategy": "coverage",
+     "numbers": [
+      10,
+      13,
+      26,
+      34,
+      38
+     ],
+     "bought": false
+    }
+   ],
+   "fp": "3a0541eb8dd6",
+   "source": "server"
+  }
+ ],
+ "updated": "2026-12-17T08:56:20.989Z"
+}

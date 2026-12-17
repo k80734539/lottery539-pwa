@@ -1,5 +1,6 @@
 name: arena-picks
 
+# 同時替「今日」產生 3 組（data/today_picks.json，預設沒買）。
 # 每天替擂台全部策略（12 個＋你的策略 8 個）鎖定下一期的 4 碼（台灣時間 10:00、18:00，週一至週六）。
 on:
   schedule:
@@ -30,12 +31,14 @@ jobs:
         run: python scripts/update_results.py --months 2 || true
       - name: Lock next draw picks
         run: node scripts/arena_picks.mjs
+      - name: Lock next 今日 3 組（預設沒買）
+        run: node scripts/today_picks.mjs
       - name: Commit data if changed
         run: |
-          if [ -n "$(git status --porcelain data/results.json data/arena_picks.json)" ]; then
+          if [ -n "$(git status --porcelain data/results.json data/arena_picks.json data/today_picks.json)" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add data/results.json data/arena_picks.json
+            git add data/results.json data/arena_picks.json data/today_picks.json
             git commit -m "data: arena picks $(TZ=Asia/Taipei date +%F)"
             git pull --rebase && git push
           else
