@@ -38,8 +38,8 @@ t('已採用的伺服器批次不重複改動', () => {
   const once = L.adoptServerToday([], [srv(next)], next);
   assert.equal(JSON.stringify(L.adoptServerToday(once, [srv(next)], next)), JSON.stringify(once));
 });
-t('過去日期：本機沒有才補，已有就不覆寫', () => {
-  const mine = { drawDate: '2026-12-15', lockedAt: null, sets: [{ strategy: 'random', numbers: [20, 21, 22, 23, 24] }] };
+t('過去日期：本機沒有才補，已鎖定的不覆寫', () => {
+  const mine = { drawDate: '2026-12-15', lockedAt: '2026-12-15T01:00:00.000Z', sets: [{ strategy: 'random', numbers: [20, 21, 22, 23, 24] }] };
   const out = L.adoptServerToday([mine], [srv('2026-12-15'), srv('2026-12-16')], next);
   assert.equal(out.length, 2); assert.equal(out[0], mine);
   const b = out.find(x => x.drawDate === '2026-12-16'); assert.ok(b.lockedAt && b.sets.every(s => s.bought === false));
@@ -70,3 +70,9 @@ t('同步：兩邊都是使用者自己的批次，仍以較新者為準', () =>
   assert.equal(mergeDocs(toDoc(B), toDoc(A)).records['b:' + next].tag, 'newer');
 });
 console.log(n + ' tests passed');
+
+t('過去日期的未鎖定草稿也換成伺服器版', () => {
+  const draft = { drawDate: '2026-12-16', lockedAt: null, sets: [{ strategy: 'random', numbers: [1,2,3,4,5], bought: false }] };
+  const out = L.adoptServerToday([draft], [srv('2026-12-16')], next);
+  assert.equal(out[0].source, 'server');
+});

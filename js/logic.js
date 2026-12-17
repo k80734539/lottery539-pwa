@@ -264,7 +264,7 @@ function serverBatch(e) {
 /**
  * 採用伺服器每日自動產生的「今日」選號。回傳新的 batches 陣列。
  * - 下一期：本機沒有、或只是「沒動過的草稿」（未鎖定、沒有手動組、沒重抽／移除／改勾選）才採用；採用後鎖定、全部沒買。
- * - 過去日期：本機沒有該日批次才補上（回補）。
+ * - 過去日期：本機沒有該日批次、或只是沒鎖定沒動過的草稿，就補上伺服器版。
  * - 使用者自己鎖定的、有手動組的、動過的，一律不覆寫。
  */
 export function adoptServerToday(batches, entries, nextDate) {
@@ -273,8 +273,7 @@ export function adoptServerToday(batches, entries, nextDate) {
     if (!serverTodayValid(e) || e.drawDate > nextDate) continue;
     const i = out.findIndex(b => b && b.drawDate === e.drawDate);
     if (i < 0) { out.push(serverBatch(e)); continue; }
-    if (e.drawDate !== nextDate) continue; // 過去日期只補沒有的
-    const b = out[i];
+    const b = out[i]; // 下一期或過去日期：本機只是沒動過、沒鎖定的草稿 → 換成伺服器版（兩邊一致）
     if (!b || b.lockedAt || b.userEdited || fromServer(b)) continue;
     if ((b.sets || []).some(s => s.strategy === 'manual')) continue;
     out[i] = serverBatch(e);
