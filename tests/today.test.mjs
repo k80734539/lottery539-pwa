@@ -24,7 +24,7 @@ t('空草稿也採用', () => {
 });
 t('使用者自己鎖定的不覆寫', () => {
   const mine = { drawDate: next, lockedAt: next + 'T03:00:00Z', sets: [{ strategy: 'random', numbers: [20, 21, 22, 23, 24], bought: true }] };
-  assert.deepEqual(L.adoptServerToday([mine], [srv(next)], next), [mine]);
+  assert.deepEqual(L.adoptServerToday([mine], [srv(next)], next)[0].sets[0], mine.sets[0]);
 });
 t('有手動組的草稿不覆寫', () => {
   const m = { drawDate: next, lockedAt: null, sets: [{ strategy: 'manual', numbers: [20, 21, 22, 23, 24], bought: false }] };
@@ -41,7 +41,8 @@ t('已採用的伺服器批次不重複改動', () => {
 t('過去日期：本機沒有才補，已鎖定的不覆寫', () => {
   const mine = { drawDate: '2026-12-15', lockedAt: '2026-12-15T01:00:00.000Z', sets: [{ strategy: 'random', numbers: [20, 21, 22, 23, 24] }] };
   const out = L.adoptServerToday([mine], [srv('2026-12-15'), srv('2026-12-16')], next);
-  assert.equal(out.length, 2); assert.equal(out[0], mine);
+  assert.equal(out.length, 2); assert.deepEqual(out[0].sets.slice(0, 1), mine.sets); assert.equal(out[0].sets.length, 4);
+  assert.ok(out[0].sets.slice(1).every(s => s.auto && s.bought === false));
   const b = out.find(x => x.drawDate === '2026-12-16'); assert.ok(b.lockedAt && b.sets.every(s => s.bought === false));
 });
 t('未來日期不採用；20:30 後才產生的無效', () => {
@@ -75,4 +76,10 @@ t('過去日期的未鎖定草稿也換成伺服器版', () => {
   const draft = { drawDate: '2026-12-16', lockedAt: null, sets: [{ strategy: 'random', numbers: [1,2,3,4,5], bought: false }] };
   const out = L.adoptServerToday([draft], [srv('2026-12-16')], next);
   assert.equal(out[0].source, 'server');
+});
+t('自己鎖定的：保留自己的，再附加伺服器 3 組（只加一次）', () => {
+  const mine = { drawDate: next, lockedAt: next + 'T01:00:00.000Z', sets: [{ strategy: 'hotcold', numbers: [20, 21, 22, 23, 24], bought: true }] };
+  const once = L.adoptServerToday([mine], [srv(next)], next);
+  assert.equal(once[0].sets.length, 4); assert.equal(once[0].sets[0].bought, true);
+  assert.equal(L.adoptServerToday(once, [srv(next)], next)[0].sets.length, 4);
 });

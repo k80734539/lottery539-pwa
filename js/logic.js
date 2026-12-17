@@ -274,7 +274,12 @@ export function adoptServerToday(batches, entries, nextDate) {
     const i = out.findIndex(b => b && b.drawDate === e.drawDate);
     if (i < 0) { out.push(serverBatch(e)); continue; }
     const b = out[i]; // 下一期或過去日期：本機只是沒動過、沒鎖定的草稿 → 換成伺服器版（兩邊一致）
-    if (!b || b.lockedAt || b.userEdited || fromServer(b)) continue;
+    if (!b || fromServer(b)) continue;
+    if (b.lockedAt) { // 使用者自己鎖定的：保留，另外把伺服器 3 組附加進去（沒買、標 🤖）
+      if (!b.autoAdded) out[i] = { ...b, autoAdded: e.fp || true, sets: (b.sets || []).concat(serverBatch(e).sets.map(s => ({ ...s, auto: true }))) };
+      continue;
+    }
+    if (b.userEdited) continue;
     if ((b.sets || []).some(s => s.strategy === 'manual')) continue;
     out[i] = serverBatch(e);
   }

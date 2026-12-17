@@ -292,6 +292,7 @@ function pickerSheet({ title, initial = [], extraHtml = '', dateField = null, on
 function label(batch, i, st) {
   const set = batch.sets[i];
   if (set.strategy === 'manual') return '手動輸入';
+  if (set.auto) return '🤖 自動選・' + L.STRATEGIES[set.strategy];
   if (S.state.settings.blind && st !== 'settled') return `第 ${i + 1} 組（盲測，結算後揭曉策略）`;
   return L.STRATEGIES[set.strategy];
 }
@@ -422,7 +423,7 @@ function renderRecords() {
     const tag = { draft: '<span class="tag">草稿</span>', locked: '<span class="tag warn">已鎖定・等開獎</span>', settled: '<span class="tag ok">已對獎</span>', expired: '<span class="tag bad">逾時未鎖定・不計入</span>', void: '<span class="tag bad">該日無開獎・不計入</span>' }[st];
     const sets = b.sets.map((s, i) => {
       const rs = r?.sets[i];
-      const strat = (S.state.settings.blind && st !== 'settled' && s.strategy !== 'manual') ? `第 ${i + 1} 組` : L.STRATEGIES[s.strategy];
+      const strat = s.auto ? '🤖 自動選・' + L.STRATEGIES[s.strategy] : (S.state.settings.blind && st !== 'settled' && s.strategy !== 'manual') ? `第 ${i + 1} 組` : L.STRATEGIES[s.strategy];
       return `<div class="setrow"><div class="row between"><span class="small-print">${strat}${s.bought === false ? '・沒買' : ''}</span>
         ${rs ? `<span class="tag ${rs.matches >= 2 ? 'ok' : ''}">中 ${rs.matches} 顆${rs.prize === 'jackpot' ? ' 🎉頭獎！' : rs.amount ? ' ・' + L.money(rs.amount) : ''}</span>` : ''}</div>
         ${balls(s.numbers, { small: true, hit: rs?.hitNumbers })}</div>`;
@@ -445,8 +446,9 @@ async function onRecordsClick(e) {
   const b = batchOf(t.dataset.d); if (!b) return;
   if (t.dataset.act === 'delbatch' && !b.lockedAt) { if (await confirmSheet('<p>確定刪除這筆草稿？</p>', '刪除')) { S.state.batches = S.state.batches.filter(x => x !== b); S.save(); render(); } }
   if (t.dataset.act === 'togglebuy') {
-    const allBought = b.sets.every(s => s.bought !== false);
-    b.sets.forEach(s => (s.bought = !allBought)); L.markUserEdit(b); S.save(); render(); toast(allBought ? '改為「沒買」（不計花費）' : '改為「有買」');
+    const mine = b.sets.filter(s => !s.auto); const tg = mine.length ? mine : b.sets;
+    const allBought = tg.every(s => s.bought !== false);
+    tg.forEach(s => (s.bought = !allBought)); L.markUserEdit(b); S.save(); render(); toast(allBought ? '改為「沒買」（不計花費）' : '改為「有買」');
   }
 }
 
