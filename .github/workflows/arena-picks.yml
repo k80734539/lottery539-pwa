@@ -33,12 +33,14 @@ jobs:
         run: node scripts/arena_picks.mjs
       - name: Lock next 今日 3 組（預設沒買）
         run: node scripts/today_picks.mjs
+      - name: Lock next 三顆選號 3 組（預設沒買）
+        run: node scripts/three_picks.mjs
       - name: Commit data if changed
         run: |
-          if [ -n "$(git status --porcelain data/results.json data/arena_picks.json data/today_picks.json)" ]; then
+          if [ -n "$(git status --porcelain data/results.json data/arena_picks.json data/today_picks.json data/three_picks.json)" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add data/results.json data/arena_picks.json data/today_picks.json
+            git add data/results.json data/arena_picks.json data/today_picks.json data/three_picks.json
             git commit -m "data: arena picks $(TZ=Asia/Taipei date +%F)"
             git pull --rebase && git push
           else

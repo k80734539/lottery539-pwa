@@ -13,6 +13,7 @@ export function flatten(state) {
   for (const [d, n] of Object.entries(state.manualResults || {})) out['m:' + d] = n;
   if (state.settings) out.s = state.settings;
   if (state.lehe?.settings) out.ls = state.lehe.settings;
+  for (const [d, m] of Object.entries(state.threeBought || {})) if (m && typeof m === 'object') out['tb:' + d] = m; // 三顆選號有買標記
   return out;
 }
 function ensureMeta(state) { state._sync = { meta: {}, tomb: {}, h: {}, ...(state._sync || {}) }; return state._sync; }
@@ -64,6 +65,7 @@ export function applyDoc(state, doc) {
   state.lehe = { ...(state.lehe || {}), entries: sorted('l:') };
   state.manualResults = Object.fromEntries(Object.keys(r).filter(k => k.startsWith('m:')).map(k => [k.slice(2), r[k]]));
   if (r.s) state.settings = { ...state.settings, ...r.s };
+  if (Object.keys(r).some(k => k.startsWith('tb:')) || state.threeBought) state.threeBought = Object.fromEntries(Object.keys(r).filter(k => k.startsWith('tb:')).map(k => [k.slice(3), r[k]]));
   if (r.ls) state.lehe.settings = { ...state.lehe.settings, ...r.ls, prizes: { ...(state.lehe.settings?.prizes || {}), ...(r.ls.prizes || {}) } };
   const m = ensureMeta(state); m.meta = { ...doc.meta }; m.tomb = { ...doc.tomb };
   const nh = {}; for (const [k, v] of Object.entries(flatten(state))) nh[k] = h(JSON.stringify(v)); m.h = nh;

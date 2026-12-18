@@ -36,12 +36,14 @@ jobs:
         run: python scripts/update_results.py --months 2 || true
       - name: Pick next 今日 3 組 after draw
         run: REQUIRE_LATEST=1 node scripts/today_picks.mjs
+      - name: Pick next 三顆選號 3 組 after draw
+        run: REQUIRE_LATEST=1 node scripts/three_picks.mjs
       - name: Commit data if changed
         run: |
-          if [ -n "$(git status --porcelain data/results.json data/today_picks.json)" ]; then
+          if [ -n "$(git status --porcelain data/results.json data/today_picks.json data/three_picks.json)" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add data/results.json data/today_picks.json
+            git add data/results.json data/today_picks.json data/three_picks.json
             git commit -m "data: today picks $(TZ=Asia/Taipei date +%F)"
             git pull --rebase && git push
           else

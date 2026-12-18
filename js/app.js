@@ -6,6 +6,7 @@ import { suggest } from './suggest.js';
 import * as G from './chart.js';
 import * as Y from './sync.js';
 import * as T from './track.js';
+import * as TH from './three.js';
 
 const $ = s => document.querySelector(s);
 const view = $('#view');
@@ -75,6 +76,7 @@ async function sync(manual = false) {
   await mergeServerArena();
   await mergeServerLehe();
   await mergeServerToday();
+  await mergeServerThree();
   await ensureArena();
   render();
 }
@@ -149,6 +151,70 @@ async function mergeServerToday() {
     serverToday = j.entries.filter(L.serverTodayValid);
     applyServerToday();
   } catch {}
+}
+let serverThree = []; // 伺服器每日自動產生的「三顆選號」3 組（每組 3 顆）
+async function mergeServerThree() {
+  try {
+    const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 8000);
+    const r = await fetch('data/three_picks.json?t=' + Date.now(), { cache: 'no-store', signal: ctl.signal }); clearTimeout(to);
+    if (!r.ok) return;
+    const j = await r.json();
+    if (Array.isArray(j.entries)) serverThree = j.entries.filter(TH.serverThreeValid);
+  } catch {}
+}
+function threeBought(date, strategy) { return S.state.threeBought?.[date]?.[strategy] === true; }
+function toggleThreeBought(date, strategy) {
+  S.state.threeBought = S.state.threeBought || {};
+  const m = { ...(S.state.threeBought[date] || {}) };
+  m[strategy] = m[strategy] !== true;
+  S.state.threeBought[date] = m; S.save();
+  return m[strategy];
+}
+function threeRows(e) {
+  const draw = drawMap.get(e.drawDate);
+  return e.sets.map(s => {
+    const r = draw ? TH.settleThree(s, draw.numbers) : null;
+    const bought = threeBought(e.drawDate, s.strategy);
+    return `<div class="setrow">
+      <div class="row between"><span class="tag">🤖 ${TH.THREE_STRATEGIES[s.strategy]}</span>
+        ${r ? `<span class="tag ${r.triple ? 'ok' : ''}">中 ${r.matches} 顆${r.triple ? ' 🎉三合！' + (bought ? ' ・' + L.money(TH.THREE_PRIZE) : '') : ''}</span>` : `<span class="small-print">${bought ? '有買' : '沒買'}</span>`}</div>
+      <div class="row between" style="margin-top:6px">${balls(s.numbers, { hit: r?.hitNumbers })}
+        <button class="small" data-act="threebuy" data-d="${e.drawDate}" data-s="${s.strategy}">${bought ? '✅ 有買' : '⬜ 沒買'}</button></div>
+      ${r ? `<div class="small-print" style="margin-top:4px">${bought ? '有買' + (r.triple ? '' : '・沒中獎') : '沒買（不計花費）'}</div>` : ''}</div>`;
+  }).join('');
+}
+function threeCard() {
+  const date = L.nextDrawDate();
+  const cur = serverThree.find(e => e.drawDate === date);
+  const past = serverThree.filter(e => e.drawDate < date && drawMap.get(e.drawDate)).sort((a, b) => (a.drawDate < b.drawDate ? 1 : -1))[0];
+  let html = `<div class="card" id="threecard"><div class="row between"><h2 style="margin:0">🎯 三顆選號</h2>${cur ? '<span class="tag ok">已鎖定</span>' : ''}</div>
+    <div class="small-print">每天自動選 3 組、每組 3 顆，預設沒買（不計花費）。3 顆全中就是三合。</div>`;
+  if (cur) {
+    html += `<div class="muted" style="margin-top:6px">${fmtDate(date)}</div>` + threeRows(cur)
+      + `<div class="small-print">伺服器鎖定於 ${new Date(cur.lockedAt).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false })}（台灣時間）・指紋 <code>${cur.fp || '-'}</code>。真的有買，按該組的「沒買」改成「有買」。</div>`;
+  } else html += `<p class="muted">${fmtDate(date)} 的三顆選號還沒產生，當晚開獎後會自動選好。</p>`;
+  if (past) {
+    const d = drawMap.get(past.drawDate);
+    html += `<hr><div class="row between"><b>上一期 ${fmtDate(past.drawDate)} 結果</b></div>
+      <div class="row" style="margin:6px 0"><span class="small-print">開獎${d.issue ? ' 第' + d.issue + '期' : ''}</span>${balls(d.numbers, { small: true, draw: true })}</div>` + threeRows(past);
+  }
+  return html + '</div>';
+}
+function threeRecordsHtml() {
+  const list = [...serverThree].sort((a, b) => (a.drawDate < b.drawDate ? 1 : -1));
+  if (!list.length) return '';
+  let spent = 0, won = 0;
+  const cards = list.map(e => {
+    const d = drawMap.get(e.drawDate);
+    const bs = e.sets.filter(s => threeBought(e.drawDate, s.strategy));
+    if (d) { spent += bs.length * TH.THREE_PRICE; won += bs.filter(s => TH.settleThree(s, d.numbers).triple).length * TH.THREE_PRIZE; }
+    return `<div class="card"><div class="row between"><b>${fmtDate(e.drawDate)}</b>${d ? '<span class="tag ok">已對獎</span>' : '<span class="tag warn">已鎖定・等開獎</span>'}</div>
+      ${d ? `<div class="row" style="margin:6px 0"><span class="small-print">開獎${d.issue ? ' 第' + d.issue + '期' : ''}</span>${balls(d.numbers, { small: true, draw: true })}</div>` : ''}
+      ${threeRows(e)}</div>`;
+  }).join('');
+  return `<h2 style="margin:18px 4px 8px">🎯 三顆選號紀錄</h2>
+  <div class="card"><div class="tiles"><div class="tile">三顆・有買花費（已開獎）<b>${L.money(spent)}</b></div><div class="tile">三顆・獎金<b>${L.money(won)}</b></div></div>
+  <div class="small-print">每組 NT$${TH.THREE_PRICE}（三合），只算標成「有買」的；沒買不計花費。三顆全中＝三合。</div></div>` + cards;
 }
 function applyServerToday() {
   if (!serverToday.length) return;
@@ -339,6 +405,7 @@ function renderToday() {
     <div class="muted">本期預計花費 ${L.money(bought)}（每組 NT$${L.PRICE}）</div>
     <div class="small-print">🤖 每天自動選號，預設沒買${batch?.source === 'server' && !batch.userEdited ? '（本期由伺服器自動選號）' : ''}</div></div>
   <div class="card">${body}</div>
+  ${threeCard()}
   <div class="card">${budgetBlock(L.monthOf(date), locked ? 0 : bought)}</div>
   <p class="small-print">冷熱混合與覆蓋最大化只是不同的「選號風格」，用來做對照實驗；它們跟純隨機的中獎機率相同。實際投注截止時間請以彩券行／台灣彩券公告為準。</p>`;
   tickCountdown();
@@ -377,6 +444,7 @@ async function doLock(date) {
 }
 function onTodayClick(e) {
   const t = e.target.closest('[data-act]'); if (!t) return;
+  if (t.dataset.act === 'threebuy') { const b = toggleThreeBought(t.dataset.d, t.dataset.s); render(); toast(b ? '三顆選號：改為「有買」' : '三顆選號：改為「沒買」（不計花費）'); return; }
   const date = L.nextDrawDate();
   const act = t.dataset.act; const i = +t.dataset.i;
   const cur = batchOf(date);
@@ -438,12 +506,13 @@ function renderRecords() {
   }).join('');
   view.innerHTML = `${NOTICE}
   <div class="card"><div class="tiles"><div class="tile">累計投入（已開獎）<b>${L.money(sm.spendSettled)}</b></div><div class="tile">累計獎金<b>${L.money(sm.win)}</b></div></div></div>
-  ${items || '<div class="card muted">還沒有紀錄。到「選號」建立並鎖定第一批吧。</div>'}`;
+  ${items || '<div class="card muted">還沒有紀錄。到「選號」建立並鎖定第一批吧。</div>'}${threeRecordsHtml()}`;
 }
 async function onRecordsClick(e) {
   const t = e.target.closest('[data-act]'); if (!t) return;
   e.preventDefault();
   const b = batchOf(t.dataset.d); if (!b) return;
+  if (t.dataset.act === 'threebuy') { const x = toggleThreeBought(t.dataset.d, t.dataset.s); render(); toast(x ? '三顆選號：改為「有買」' : '三顆選號：改為「沒買」（不計花費）'); return; }
   if (t.dataset.act === 'delbatch' && !b.lockedAt) { if (await confirmSheet('<p>確定刪除這筆草稿？</p>', '刪除')) { S.state.batches = S.state.batches.filter(x => x !== b); S.save(); render(); } }
   if (t.dataset.act === 'togglebuy') {
     const mine = b.sets.filter(s => !s.auto); const tg = mine.length ? mine : b.sets;

@@ -9,6 +9,7 @@ const defaults = () => ({
   remote: { draws: [], updated: null, fetchedAt: null },
   arena: { entries: [] }, // 策略擂台：每期自動記錄的 4 碼選號
   lehe: { entries: [], settings: { price: 25, prizes: { 2: 1125, 3: 11250, 4: 212500 } } }, // 39樂合彩（獨立資料）
+  threeBought: {}, // 三顆選號「有買」標記：drawDate -> {strategy: true}
 });
 function mergeLehe(x) {
   const d = defaults().lehe; x = x || {};
@@ -21,7 +22,7 @@ export function load() {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const p = JSON.parse(raw);
-      state = { ...defaults(), ...p, settings: { ...defaults().settings, ...(p.settings || {}) }, remote: { ...defaults().remote, ...(p.remote || {}) }, arena: { entries: [], ...(p.arena || {}) }, lehe: mergeLehe(p.lehe) };
+      state = { ...defaults(), ...p, settings: { ...defaults().settings, ...(p.settings || {}) }, remote: { ...defaults().remote, ...(p.remote || {}) }, arena: { entries: [], ...(p.arena || {}) }, lehe: mergeLehe(p.lehe), threeBought: { ...(p.threeBought || {}) } };
     }
   } catch (e) {
     try { localStorage.setItem(KEY + ':corrupt-' + Date.now(), localStorage.getItem(KEY) || ''); } catch {}
@@ -39,7 +40,7 @@ export function save(quiet = false) {
   return true;
 }
 export function replaceAll(obj) {
-  state = { ...defaults(), ...obj, settings: { ...defaults().settings, ...(obj.settings || {}) }, remote: { ...defaults().remote, ...(obj.remote || {}) }, arena: { entries: [], ...(obj.arena || {}) }, lehe: mergeLehe(obj.lehe) };
+  state = { ...defaults(), ...obj, settings: { ...defaults().settings, ...(obj.settings || {}) }, remote: { ...defaults().remote, ...(obj.remote || {}) }, arena: { entries: [], ...(obj.arena || {}) }, lehe: mergeLehe(obj.lehe), threeBought: { ...(obj.threeBought || {}) } };
   save();
 }
 export function reset() { state = defaults(); save(); }
