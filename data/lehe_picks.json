@@ -1486,7 +1486,52 @@
      "mult": 1
     }
    ]
+  },
+  {
+   "drawDate": "2026-12-19",
+   "lockedAt": "2026-12-19T07:21:30.212Z",
+   "template": "sug_b",
+   "histLast": "2026-12-18",
+   "histCount": 1396,
+   "fp": "a9a64ee2dab7",
+   "sets": [
+    {
+     "id": "sug_b:2026-12-19:pair",
+     "numbers": [
+      6,
+      21
+     ],
+     "plays": [
+      2
+     ],
+     "mult": 2
+    },
+    {
+     "id": "sug_b:2026-12-19:tri0",
+     "numbers": [
+      14,
+      30,
+      39
+     ],
+     "plays": [
+      3
+     ],
+     "mult": 1
+    },
+    {
+     "id": "sug_b:2026-12-19:tri1",
+     "numbers": [
+      9,
+      30,
+      39
+     ],
+     "plays": [
+      3
+     ],
+     "mult": 1
+    }
+   ]
   }
  ],
- "updated": "2026-12-18T07:41:24.582Z"
+ "updated": "2026-12-19T07:21:30.212Z"
 }
