@@ -714,6 +714,65 @@ function onArenaClick(e) {
   }
 }
 
+// ---------- 擂台戰績 ----------
+function nextHitTable(title, rows, key) {
+  const body = rows.map(({ s, nx }) => {
+    const b = nx[key];
+    return `<tr class="${s.id === 'random' ? 'base' : ''}"><td class="sname">${s.name}</td><td>${b.n}</td><td>${b.n ? b.h0 : '—'}</td><td>${b.n ? b.h1 : '—'}</td><td>${b.n ? b.ge2 : '—'}</td></tr>`;
+  }).join('');
+  return `<h2 style="margin:12px 0 6px">${title}</h2>
+    <div class="tablewrap"><table class="astats-table"><thead><tr><th>策略</th><th>次數</th><th>下期0</th><th>下期1</th><th>下期2+</th></tr></thead><tbody>${body}</tbody></table></div>`;
+}
+function renderArenaStats() {
+  const { settled } = arenaSettled();
+  const sum = A.hitSummary(settled, A.ARENA_IDS);
+  const nxt = A.nextHitAfter(settled, A.ARENA_IDS);
+  const ranked = A.ARENA.filter(s => sum[s.id]?.n).sort((a, b) => (sum[b.id].total - sum[a.id].total) || (sum[b.id].ge2 - sum[a.id].ge2) || A.ARENA_IDS.indexOf(a.id) - A.ARENA_IDS.indexOf(b.id));
+  const intro = `<div class="card"><h2>📈 擂台戰績</h2>
+    <div class="small-print" style="font-size:13px">這裡整理「擂台」已經開獎的選號。數字跟擂台頁的即時排行用同一批紀錄。每期每個策略選 4 碼，看中了幾顆開獎號碼。開獎是隨機的，這些數字不能拿來預測下一期。</div>
+    <div class="tiles" style="margin-top:8px"><div class="tile">已開獎期數<b>${settled.length}</b></div><div class="tile">策略數<b>${ranked.length || A.ARENA.length}</b></div></div></div>`;
+  if (!settled.length) {
+    view.innerHTML = `${NOTICE}${intro}<div class="card muted">還沒有已開獎的擂台紀錄。開獎之後，這裡會自動出現統計。</div>`;
+    return;
+  }
+  const al = H.arenaLehe(settled, A.ARENA_IDS);
+  const leheRows = ranked.map(s => {
+    const o = al[s.id];
+    return `<tr class="${s.id === 'random' ? 'base' : ''}"><td class="sname">${s.name}</td><td>${o.draws}</td><td>${o[2]}</td><td>${o[3]}</td><td>${o[4]}</td></tr>`;
+  }).join('');
+  const nextRows = ranked.map(s => ({ s, nx: nxt[s.id] }));
+  const ap = H.arenaPLSeries(settled, A.ARENA_IDS, H.DEFAULT_SETTINGS);
+  const series = A.ARENA.filter(s => !hiddenLh.has(s.id)).map(s => ({ id: s.id, name: s.name, color: colorOf(s.id), values: ap.byId[s.id], bold: s.id === 'random', dash: s.kind === 'original' }));
+  view.innerHTML = `${NOTICE}${intro}
+  <div class="card"><h2>每個策略中了幾顆</h2>
+    <div class="tablewrap"><table class="astats-table"><thead><tr><th>策略</th><th>期數</th><th>總命中</th><th>至少2顆</th></tr></thead><tbody>
+    ${ranked.map(s => { const o = sum[s.id]; return `<tr class="${s.id === 'random' ? 'base' : ''}"><td class="sname">${s.name}</td><td>${o.n}</td><td>${o.total}</td><td>${o.ge2}</td></tr>`; }).join('')}
+    </tbody></table></div>
+    <div class="small-print astats-note">期數是已經開獎的天數；總命中是這些天中到的顆數加總；至少2顆是中 2 顆或更多的天數。</div>
+    <h2 style="margin:14px 0 6px">各中幾顆的天數</h2>
+    <div class="tablewrap"><table class="astats-table"><thead><tr><th>策略</th><th>0顆</th><th>1顆</th><th>2顆</th><th>3顆以上</th></tr></thead><tbody>
+    ${ranked.map(s => { const o = sum[s.id]; return `<tr class="${s.id === 'random' ? 'base' : ''}"><td class="sname">${s.name}</td><td>${o.d0}</td><td>${o.d1}</td><td>${o.d2}</td><td>${o.d3}</td></tr>`; }).join('')}
+    </tbody></table></div>
+    <div class="small-print astats-note">每一列是一個策略，數字是中 0 顆、1 顆、2 顆、或 3 顆以上的天數。</div></div>
+  <div class="card"><h2>換成樂合彩會中幾注</h2>
+    <div class="tablewrap"><table class="astats-table"><thead><tr><th>策略</th><th>期數</th><th>二合中</th><th>三合中</th><th>四合中</th></tr></thead><tbody>${leheRows}
+    <tr class="base"><td><b>理論期望</b></td><td>${settled.length}</td><td>${(H.EXPECT4[2] * settled.length).toFixed(2)}</td><td>${(H.EXPECT4[3] * settled.length).toFixed(3)}</td><td>${(H.EXPECT4[4] * settled.length).toFixed(4)}</td></tr></tbody></table></div>
+    <div class="small-print astats-note">把每個策略當天的 4 碼，當成二合、三合、四合來算，看會中幾注。這只是模擬，沒有真的買。</div></div>
+  <div class="card"><h2>模擬損益</h2>
+    <div class="small-print">假設每天把每個策略的 4 碼都買二合、三合、四合（一天 ${L.money(ap.costPerDraw)}），看累計是賺還是賠。點下面的策略可以顯示或隱藏。</div>
+    ${G.lineChart({ series, labels: ap.dates.map(shortDate), zeroLine: true, digits: 0 })}
+    ${G.legend(A.ARENA.map(s => ({ id: s.id, name: s.name, color: colorOf(s.id) })), hiddenLh, 'chart-lh')}
+    <div class="small-print astats-note">這張圖只是模擬每天都買的話會怎樣，不是你真的花的錢。</div></div>
+  <div class="card"><h2>中了之後，下一期怎樣</h2>
+    ${nextHitTable('這期中 1 顆之後', nextRows, 'after1')}
+    ${nextHitTable('這期中 2 顆之後', nextRows, 'after2')}
+    <div class="small-print astats-note">看某個策略這期剛好中 1 顆、或剛好中 2 顆之後，下一個開獎日又中 0 顆、1 顆、或 2 顆以上的次數。中間缺一天就不算。</div></div>`;
+}
+function onArenaStatsClick(e) {
+  const t = e.target.closest('[data-act]'); if (!t) return;
+  if (t.dataset.act === 'chart-lh') { G.toggle(hiddenLh, t.dataset.id, A.ARENA_IDS); const y = window.scrollY; render(); window.scrollTo(0, y); }
+}
+
 // ---------- 39樂合彩 ----------
 let leheDate = null;
 function LS() { return S.state.lehe.settings; }
@@ -925,8 +984,8 @@ function renderTrack() {
     <div class="small-print" style="font-size:13px">看最近 ${st.draws} 期：這期有差 1 時，下一期差 1 最常落在 <b>${POSN[sg.spots[0].pos]}</b>、<b>${POSN[sg.spots[1].pos]}</b>。所以盯他這期這兩個位置的 ±1：</div>
     ${sg.spots.map(s => `<div class="pickcard"><div class="row between"><span class="sname">${s.main ? '' : '備選・'}${POSN[s.pos]}（他報 ${pad2(s.n)}）</span><span class="small-print">下期差1落這裡 ${s.nextCount} 次</span></div>
       ${balls(s.nums)}<div class="small-print">${leanTxt(s)}</div></div>`).join('')}
-    <div class="pickcard"><div class="row between"><span class="sname">合起來盯這 4 個</span>${pending ? '<button class="small primary" data-act="tk-add">＋加入樂合紀錄</button>' : ''}</div>${balls(sg.four)}
-      <div class="small-print">按「＋加入樂合紀錄」會帶入這 4 個號碼到樂合（預設二合 6 注），可以再改。只是照過去 ${st.draws} 期整理的參考，不代表會中。</div></div></div>` : ''}
+    <div class="pickcard"><div class="row between"><span class="sname">合起來盯這 4 個</span></div>${balls(sg.four)}
+      <div class="small-print">只是照過去 ${st.draws} 期整理的參考，不代表會中。</div></div></div>` : ''}
   <div class="card"><h2>📋 差 1 號統整（最近 ${st.draws} 期）</h2>
     <div class="tiles"><div class="tile">差1 次數<b>${st.total}</b></div><div class="tile">有差1的期數<b>${st.withNear} / ${st.draws}</b></div>
       <div class="tile">+1／−1<b>${st.up}／${st.down}</b></div><div class="tile">真的中<b>${st.hitsTotal} 個</b></div></div>
@@ -967,12 +1026,6 @@ async function onTrackClick(e) {
   if (act === 'tk-export') { const m = tkManual(); copyText(Object.keys(m.picks).sort().map(k => `${k}: ${m.picks[k].map(pad2).join(' ')}${m.posts[k] ? ' id=' + m.posts[k] : ''}`).join('\n')); return; }
   if (t.dataset.act === 'tk-more') { const y = window.scrollY; trackShown += 20; render(); window.scrollTo(0, y); }
   else if (t.dataset.act === 'tk-reload') { loadTrack(true).then(() => toast('已重新讀取')); }
-  else if (t.dataset.act === 'tk-add') {
-    const rows = T.buildRows(trackData.picks || {}, T.issueMap(drawChrono)); const latest = rows.at(-1);
-    const sg = T.suggestNext(latest.picks, T.analyze(rows, T.WINDOW)); if (!sg) return;
-    const d = guessDate(latest.issue) || L.nextDrawDate();
-    leheSheet({ date: d, initial: sg.four, plays: [2], source: 'k3km', title: `帶入：K3km8000 第 ${latest.issue} 期可盯` });
-  }
 }
 
 // ---------- 開獎 ----------
@@ -1139,7 +1192,7 @@ function applyTheme() {
 }
 function render() {
   document.querySelectorAll('#tabs button').forEach(b => { if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
-  ({ today: renderToday, records: renderRecords, stats: renderStats, arena: renderArena, lehe: renderLehe, track: renderTrack, draws: renderDraws, settings: renderSettings })[tab]();
+  ({ today: renderToday, records: renderRecords, stats: renderStats, arena: renderArena, astats: renderArenaStats, track: renderTrack, draws: renderDraws, settings: renderSettings })[tab]();
   $('#clock').textContent = '台灣時間 ' + new Date().toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false, hour: '2-digit', minute: '2-digit' });
 }
 function go(t) { tab = t; window.scrollTo(0, 0); render(); }
@@ -1149,7 +1202,7 @@ view.addEventListener('click', e => {
   else if (tab === 'records') onRecordsClick(e);
   else if (tab === 'stats') onStatsClick(e);
   else if (tab === 'arena') onArenaClick(e);
-  else if (tab === 'lehe') onLeheClick(e);
+  else if (tab === 'astats') onArenaStatsClick(e);
   else if (tab === 'track') onTrackClick(e);
   else if (tab === 'draws') onDrawsClick(e);
   else if (tab === 'settings') onSettingsClick(e);

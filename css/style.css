@@ -98,6 +98,10 @@ details summary{cursor:pointer;min-height:36px;display:flex;align-items:center}
 .tablewrap table{min-width:100%;white-space:nowrap}
 .tablewrap td:first-child,.tablewrap th:first-child{position:sticky;left:0;background:var(--card)}
 .sname{font-weight:600}
+.astats-table{font-size:13px}
+.astats-table th,.astats-table td{padding:7px 4px}
+.astats-table td:first-child,.astats-table th:first-child{white-space:normal;max-width:7.2em;line-height:1.25}
+.astats-note{margin:8px 0 0}
 .pickcard{border-top:1px solid var(--line);padding:10px 0}
 .pickcard:first-of-type{border-top:0}
 tr.base td{color:var(--muted)}

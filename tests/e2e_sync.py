@@ -40,10 +40,11 @@ with sync_playwright() as p:
     a.screenshot(path='/tmp/c1_live.png', full_page=True)
     a.click('[data-aseg=bt]'); a.click('[data-act=abt]'); a.wait_for_selector('text=歷史回測結果', timeout=60000)
     check(a.locator('#view svg polyline').count() == 20, '回測走勢 20 條線（含你的策略 8 條）')
-    a.click('[data-tab=lehe]'); a.wait_for_timeout(300)
+    a.click('[data-tab=astats]'); a.wait_for_timeout(300)
     t = a.inner_text('#view')
-    check('你的樂合彩累計損益' in t and '擂台策略模擬樂合損益' in t, '樂合兩張圖')
-    a.screenshot(path='/tmp/c2_lehe.png', full_page=True)
+    check('擂台戰績' in t and '每個策略中了幾顆' in t and '各中幾顆的天數' in t and '模擬損益' in t, '戰績頁統計與模擬損益圖')
+    check('39樂合彩' not in t and '你的樂合彩累計損益' not in t, '舊樂合記帳畫面不再顯示')
+    a.screenshot(path='/tmp/c2_astats.png', full_page=True)
     # 同步：裝置 A 連線
     a.click('[data-tab=settings]'); a.fill('#gtoken', 'ghp_' + 'x' * 36); a.click('[data-act=gconnect]'); a.wait_for_timeout(1500)
     check('已連線' in a.inner_text('#synccard'), '連線成功')
@@ -55,13 +56,11 @@ with sync_playwright() as p:
     st = b2.evaluate("JSON.parse(localStorage.getItem('lottery539pwa:v1'))")
     check(len(st['arena']['entries']) >= 3 and any(e['id'] == 'e1' for e in st['lehe']['entries']), 'B 下載到 A 的資料')
     # B 新增 → 自動上傳 → A 立即同步拿到
-    b2.evaluate("""(async()=>{})()""")
-    b2.click('[data-tab=lehe]'); b2.click('[data-act=lh-new]'); 
-    for n in (3, 8): b2.click(f'#sheet button[data-n="{n}"]')
-    b2.click('#sheet .primary:not([disabled])'); b2.wait_for_timeout(6000)
+    b2.fill('#cap', '1800'); b2.dispatch_event('#cap', 'change'); b2.wait_for_timeout(6000)
     a.click('[data-act=gsync]'); a.wait_for_timeout(1500)
     st = a.evaluate("JSON.parse(localStorage.getItem('lottery539pwa:v1'))")
-    check(len(st['lehe']['entries']) == 2, f"A 收到 B 新增的紀錄（{len(st['lehe']['entries'])}）")
+    check(st['settings']['cap'] == 1800, f"A 收到 B 改的預算上限（{st['settings']['cap']}）")
+    check(any(e['id'] == 'e1' for e in st['lehe']['entries']), '舊樂合資料仍會同步、沒被刪')
     check('上次成功同步' in a.inner_text('#synccard'), '顯示上次同步時間')
     a.screenshot(path='/tmp/c3_sync.png', full_page=True)
     # 錯誤 token

@@ -1,6 +1,6 @@
 // 策略擂台：每期每個策略自動選 4 碼（虛擬前向測試），並用歷史資料做 walk-forward 回測。
 // 純邏輯（無 DOM），可在 Node 與瀏覽器執行。所有策略只看「該期以前」的開獎資料。
-import { mulberry32, validNumbers, cutoffInstant } from './logic.js';
+import { mulberry32, validNumbers, cutoffInstant, addDays, isDrawDay } from './logic.js';
 import { ORIGINAL, originalPicks } from './original.js';
 
 export const PICK_N = 4;
@@ -407,4 +407,59 @@ export function weekChampion(entries, drawMap, days = CHAMP_DAYS) {
   const top = rows[0];
   const champs = rows.filter(r => r.total === top.total && r.pairDays === top.pairDays && r.allTotal === top.allTotal).map(r => r.id);
   return { ids: champs, rows, dates: recent.map(e => e.drawDate) };
+}
+
+/** 某個開獎日的下一個開獎日（週日不開獎）。 */
+export function followingDrawDate(dateStr) {
+  let d = addDays(dateStr, 1);
+  while (!isDrawDay(d)) d = addDays(d, 1);
+  return d;
+}
+
+/**
+ * 每個策略已開獎紀錄的命中整理。
+ * settled 來自 settleEntries；某策略那天沒有選號就不算那天。
+ */
+export function hitSummary(settled, ids = ARENA_IDS) {
+  const out = Object.fromEntries(ids.map(id => [id, { n: 0, total: 0, d0: 0, d1: 0, d2: 0, d3: 0, ge2: 0 }]));
+  for (const st of settled || []) {
+    for (const id of ids) {
+      const h = st.hits?.[id];
+      if (h === undefined) continue;
+      const o = out[id];
+      o.n++; o.total += h;
+      if (h <= 0) o.d0++;
+      else if (h === 1) o.d1++;
+      else if (h === 2) o.d2++;
+      else o.d3++;
+      if (h >= 2) o.ge2++;
+    }
+  }
+  return out;
+}
+
+/**
+ * 這期剛好中 1 顆或剛好中 2 顆之後，下一個開獎日又中 0、1、或 2 顆以上的次數。
+ * 只算「下一個開獎日也有這策略的已開獎紀錄」；中間缺一天就不算。
+ */
+export function nextHitAfter(settled, ids = ARENA_IDS) {
+  const empty = () => ({ n: 0, h0: 0, h1: 0, ge2: 0 });
+  const out = Object.fromEntries(ids.map(id => [id, { after1: empty(), after2: empty() }]));
+  const chrono = [...(settled || [])].sort((a, b) => (a.date < b.date ? -1 : 1));
+  const byDate = new Map(chrono.map(st => [st.date, st]));
+  for (const st of chrono) {
+    const nxt = byDate.get(followingDrawDate(st.date));
+    if (!nxt) continue;
+    for (const id of ids) {
+      const h0 = st.hits?.[id], h1 = nxt.hits?.[id];
+      if (h0 === undefined || h1 === undefined) continue;
+      const bucket = h0 === 1 ? out[id].after1 : h0 === 2 ? out[id].after2 : null;
+      if (!bucket) continue;
+      bucket.n++;
+      if (h1 <= 0) bucket.h0++;
+      else if (h1 === 1) bucket.h1++;
+      else bucket.ge2++;
+    }
+  }
+  return out;
 }
