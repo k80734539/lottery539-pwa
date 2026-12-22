@@ -729,7 +729,7 @@ function renderArenaStats() {
   const nxt = A.nextHitAfter(settled, A.ARENA_IDS);
   const ranked = A.ARENA.filter(s => sum[s.id]?.n).sort((a, b) => (sum[b.id].total - sum[a.id].total) || (sum[b.id].ge2 - sum[a.id].ge2) || A.ARENA_IDS.indexOf(a.id) - A.ARENA_IDS.indexOf(b.id));
   const intro = `<div class="card"><h2>📈 擂台戰績</h2>
-    <div class="small-print" style="font-size:13px">這裡整理「擂台」已經開獎的選號。數字跟擂台頁的即時排行用同一批紀錄。每期每個策略選 4 碼，看中了幾顆開獎號碼。開獎是隨機的，這些數字不能拿來預測下一期。</div>
+    <div class="small-print" style="font-size:13px">這裡整理「擂台」已經開獎的選號。數字跟擂台頁的即時排行用同一批紀錄。每期每個策略選 4 碼，看中了幾顆開獎號碼。</div>
     <div class="tiles" style="margin-top:8px"><div class="tile">已開獎期數<b>${settled.length}</b></div><div class="tile">策略數<b>${ranked.length || A.ARENA.length}</b></div></div></div>`;
   if (!settled.length) {
     view.innerHTML = `${NOTICE}${intro}<div class="card muted">還沒有已開獎的擂台紀錄。開獎之後，這裡會自動出現統計。</div>`;
