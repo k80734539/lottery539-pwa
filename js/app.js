@@ -406,6 +406,7 @@ function renderToday() {
     <div class="small-print">🤖 每天自動選號，預設沒買${batch?.source === 'server' && !batch.userEdited ? '（本期由伺服器自動選號）' : ''}</div></div>
   <div class="card">${body}</div>
   ${threeCard()}
+  ${selfLeheCard()}
   <div class="card">${budgetBlock(L.monthOf(date), locked ? 0 : bought)}</div>
   <p class="small-print">冷熱混合與覆蓋最大化只是不同的「選號風格」，用來做對照實驗；它們跟純隨機的中獎機率相同。實際投注截止時間請以彩券行／台灣彩券公告為準。</p>`;
   tickCountdown();
@@ -445,6 +446,7 @@ async function doLock(date) {
 function onTodayClick(e) {
   const t = e.target.closest('[data-act]'); if (!t) return;
   if (t.dataset.act === 'threebuy') { const b = toggleThreeBought(t.dataset.d, t.dataset.s); render(); toast(b ? '三顆選號：改為「有買」' : '三顆選號：改為「沒買」（不計花費）'); return; }
+  if (String(t.dataset.act || '').startsWith('sl-')) { onSelfLeheClick(t); return; }
   const date = L.nextDrawDate();
   const act = t.dataset.act; const i = +t.dataset.i;
   const cur = batchOf(date);
@@ -773,9 +775,141 @@ function onArenaStatsClick(e) {
   if (t.dataset.act === 'chart-lh') { G.toggle(hiddenLh, t.dataset.id, A.ARENA_IDS); const y = window.scrollY; render(); window.scrollTo(0, y); }
 }
 
+// ---------- 自己選號碼買樂合（選號頁） ----------
+let selfLeheSel = new Set();
+let selfLehePlays = new Set([2]);
+function LS() { return S.state.lehe.settings; }
+function selfLeheEntries() {
+  return (S.state.lehe.entries || []).filter(H.isSelfPick);
+}
+function selfLeheCheckedPlays() {
+  return [...selfLehePlays].filter(k => H.PLAYS.includes(k)).sort((a, b) => a - b);
+}
+function selfLeheCanSave() {
+  const n = selfLeheSel.size;
+  const checked = selfLeheCheckedPlays();
+  return n >= 2 && n <= H.MAX_NUMS && checked.length > 0 && checked.every(k => k <= n);
+}
+function selfLeheCostText() {
+  const n = selfLeheSel.size;
+  if (n < 2) return '請先選至少 2 個號碼';
+  const checked = selfLeheCheckedPlays();
+  if (!checked.length) return '請勾選二合、三合或四合';
+  const short = checked.filter(k => k > n);
+  if (short.length) return short.map(k => `${H.PLAY_NAME[k]}需要至少 ${k} 個號碼`).join('、');
+  const b = H.playBreakdown([...selfLeheSel], checked, LS());
+  return checked.map(k => `${H.PLAY_NAME[k]} ${b.byPlay[k]} 注`).join('、') + `，共 ${b.tickets} 注，${L.money(b.cost)}`;
+}
+function refreshSelfLeheDraft() {
+  const card = document.querySelector('#selflehe'); if (!card) return;
+  card.querySelectorAll('[data-act=sl-num]').forEach(b => b.setAttribute('aria-pressed', selfLeheSel.has(+b.dataset.sln)));
+  card.querySelectorAll('[data-act=sl-play]').forEach(b => {
+    const k = +b.dataset.k;
+    b.setAttribute('aria-pressed', selfLehePlays.has(k) ? 'true' : 'false');
+  });
+  const nEl = card.querySelector('#sl-n'); if (nEl) nEl.textContent = String(selfLeheSel.size);
+  const ballsEl = card.querySelector('#sl-balls');
+  if (ballsEl) ballsEl.innerHTML = selfLeheSel.size ? balls([...selfLeheSel].sort((a, b) => a - b)) : '<span class="muted">還沒選號碼</span>';
+  const costEl = card.querySelector('#sl-cost'); if (costEl) costEl.textContent = selfLeheCostText();
+  const saveBtn = card.querySelector('[data-act=sl-save]');
+  if (saveBtn) saveBtn.disabled = !selfLeheCanSave();
+}
+function selfLehePickHtml(e) {
+  const d = drawMap.get(e.drawDate); const r = H.settle(e, d, LS());
+  const bought = e.bought !== false;
+  const tag = r
+    ? (r.win > 0 ? `<span class="tag ok">中獎 ${L.money(r.win)}</span>` : (bought ? '<span class="tag">已對獎</span>' : (Object.values(r.byPlay).some(p => p.hits) ? '<span class="tag ok">有對中（沒買）</span>' : '<span class="tag">已對獎・沒買</span>')))
+    : '<span class="tag warn">等開獎</span>';
+  const plays = e.plays.map(k => {
+    const tickets = H.C(e.numbers.length, k) * (e.mult || 1);
+    const p = r?.byPlay[k];
+    if (!p) return `<div class="small-print">${H.PLAY_NAME[k]} ${tickets} 注</div>`;
+    return `<div class="small-print">${H.PLAY_NAME[k]} ${tickets} 注：<b>中 ${p.hits} 注</b>${p.hits ? '（' + p.hitCombos.map(c => L.fmtNums(c)).join('、') + '）' : ''}${p.win ? ' ・' + L.money(p.win) : (bought ? ' ・沒中' : '')}</div>`;
+  }).join('');
+  return `<div class="selfpick" data-id="${e.id}">
+    <div class="row between"><b>${fmtDate(e.drawDate)}</b>${tag}</div>
+    <div class="small-print">${bought ? `有買・花費 ${L.money(H.entryCost(e, LS()))}` : '沒買（不計花費）'}${e.late ? '・截止後補登' : ''}</div>
+    ${r ? `<div class="row" style="margin:6px 0"><span class="small-print">開獎${r.draw.issue ? ' 第' + r.draw.issue + '期' : ''}</span>${balls(r.draw.numbers, { small: true, draw: true })}</div>` : ''}
+    ${balls(e.numbers, { hit: r?.hitNumbers })}
+    ${plays}
+    ${r ? `<div class="row between" style="margin-top:6px"><span>花費 ${L.money(r.cost)}</span><b class="${r.win - r.cost >= 0 ? 'pos' : 'neg'}">獎金 ${L.money(r.win)}</b></div>` : ''}
+    <div class="row" style="margin-top:8px">
+      <button class="buytoggle${bought ? ' on' : ''}" data-act="sl-toggle" data-id="${e.id}">${bought ? '✅ 有買' : '⬜ 沒買'}</button>
+      <button class="small" data-act="sl-copy" data-id="${e.id}">📋 複製</button>
+      <button class="small danger" data-act="sl-del" data-id="${e.id}">刪除</button>
+    </div></div>`;
+}
+function selfLeheCard() {
+  const date = L.nextDrawDate();
+  const mine = selfLeheEntries();
+  const today = mine.filter(e => e.drawDate === date).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+  const past = mine.filter(e => e.drawDate !== date).sort((a, b) => (a.drawDate < b.drawDate ? 1 : a.drawDate > b.drawDate ? -1 : (a.createdAt < b.createdAt ? 1 : -1)));
+  const picker = Array.from({ length: 39 }, (_, i) => {
+    const n = i + 1;
+    return `<button type="button" data-act="sl-num" data-sln="${n}" aria-pressed="${selfLeheSel.has(n)}">${String(n).padStart(2, '0')}</button>`;
+  }).join('');
+  const plays = H.PLAYS.map(k => `<button type="button" data-act="sl-play" data-k="${k}" aria-pressed="${selfLehePlays.has(k)}">${H.PLAY_NAME[k]}</button>`).join('');
+  return `<div class="card selflehe" id="selflehe">
+    <h2>✍️ 自己選號碼買樂合</h2>
+    <div class="small-print">點 01–39 選自己的號碼（2–${H.MAX_NUMS} 個），再勾要買的二合、三合、四合。每注 NT$${LS().price}。存檔後預設「有買」。</div>
+    <div class="muted" style="margin-top:8px">下一期：${fmtDate(date)}</div>
+    <div style="margin-top:10px"><b>這期已存</b>${today.length ? today.map(selfLehePickHtml).join('') : '<div class="muted" style="margin-top:6px">這期還沒存自己選的號碼。</div>'}</div>
+    <div class="muted" style="margin-top:12px">已選 <b id="sl-n">${selfLeheSel.size}</b> 個</div>
+    <div class="picker">${picker}</div>
+    <div id="sl-balls" class="row" style="margin:6px 0">${selfLeheSel.size ? balls([...selfLeheSel].sort((a, b) => a - b)) : '<span class="muted">還沒選號碼</span>'}</div>
+    <div class="playtoggles">${plays}</div>
+    <div class="selfcost" id="sl-cost">${selfLeheCostText()}</div>
+    <div class="row"><button class="grow" data-act="sl-clear">清除</button><button class="grow primary" data-act="sl-save" ${selfLeheCanSave() ? '' : 'disabled'}>儲存這組</button></div>
+    ${past.length ? `<div class="selfpast"><b>過去自己選的</b>${past.map(selfLehePickHtml).join('')}</div>` : ''}
+  </div>`;
+}
+async function onSelfLeheClick(t) {
+  const act = t.dataset.act;
+  if (act === 'sl-num') {
+    const n = +t.dataset.sln;
+    if (selfLeheSel.has(n)) selfLeheSel.delete(n);
+    else if (selfLeheSel.size < H.MAX_NUMS) selfLeheSel.add(n);
+    else { toast(`最多選 ${H.MAX_NUMS} 個號碼`); return; }
+    refreshSelfLeheDraft();
+    return;
+  }
+  if (act === 'sl-play') {
+    const k = +t.dataset.k;
+    if (selfLehePlays.has(k)) selfLehePlays.delete(k); else selfLehePlays.add(k);
+    refreshSelfLeheDraft();
+    return;
+  }
+  if (act === 'sl-clear') { selfLeheSel = new Set(); selfLehePlays = new Set([2]); refreshSelfLeheDraft(); return; }
+  if (act === 'sl-save') {
+    const nums = [...selfLeheSel].sort((a, b) => a - b);
+    const ps = selfLeheCheckedPlays();
+    if (!selfLeheCanSave() || !H.validEntryNums(nums) || !H.validPlays(ps, nums.length)) { toast('請選 2–10 個號碼，並勾選可買的玩法'); return; }
+    const date = L.nextDrawDate(); const now = new Date();
+    S.state.lehe.entries.push({
+      id: now.getTime().toString(36) + Math.random().toString(36).slice(2, 6),
+      drawDate: date, numbers: nums, plays: ps, bought: true, source: H.SELF_SOURCE,
+      createdAt: now.toISOString(), late: now >= L.cutoffInstant(date),
+    });
+    selfLeheSel = new Set(); selfLehePlays = new Set([2]);
+    S.save(); render(); toast('已儲存，預設有買');
+    document.querySelector('#selflehe .selfpick')?.scrollIntoView({ block: 'center' });
+    return;
+  }
+  const en = S.state.lehe.entries.find(x => x.id === t.dataset.id);
+  if (!en || !H.isSelfPick(en)) return;
+  if (act === 'sl-toggle') {
+    en.bought = en.bought === false; S.save(); render();
+    toast(en.bought !== false ? '改為「有買」' : '改為「沒買」（不計花費）');
+  } else if (act === 'sl-copy') copyText(L.fmtNums(en.numbers));
+  else if (act === 'sl-del') {
+    if (await confirmSheet('<p>確定刪除這組自己選的號碼？</p>', '刪除')) {
+      S.state.lehe.entries = S.state.lehe.entries.filter(x => x !== en); S.save(); render(); toast('已刪除');
+    }
+  }
+}
+
 // ---------- 39樂合彩 ----------
 let leheDate = null;
-function LS() { return S.state.lehe.settings; }
 function leheSheet({ date, initial = [], plays = [2], bought = true, source = 'manual', title = '新增 39樂合彩' }) {
   const sel = new Set(initial); const pl = new Set(plays);
   const s = showSheet(`<h2>${title}</h2>

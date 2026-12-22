@@ -70,3 +70,31 @@ console.log('lehe tests ok');
   console.log('lehe sug_b auto lock ok');
 }
 
+{
+  const four = [2, 5, 17, 30];
+  const only2 = H.playBreakdown(four, [2]);
+  assert.deepEqual(only2.byPlay, { 2: 6 }); assert.equal(only2.tickets, 6); assert.equal(only2.cost, 150);
+  const all = H.playBreakdown(four, [2, 3, 4]);
+  assert.deepEqual(all.byPlay, { 2: 6, 3: 4, 4: 1 }); assert.equal(all.tickets, 11); assert.equal(all.cost, 275);
+  const short = H.playBreakdown([2, 5], [2, 3, 4]);
+  assert.deepEqual(short.plays, [2]); assert.equal(short.byPlay[2], 1); assert.equal(short.cost, 25);
+  const e2 = { drawDate: '2026-10-31', numbers: four, plays: [2], bought: true, source: 'self' };
+  assert.equal(H.entryCost(e2), 150);
+  const hit = H.settle(e2, { numbers: [2, 5, 17, 28, 37] });
+  assert.deepEqual(hit.hitNumbers, [2, 5, 17]);
+  assert.equal(hit.byPlay[2].hits, 3); assert.equal(hit.byPlay[2].win, 3375); assert.equal(hit.win, 3375); assert.equal(hit.cost, 150);
+  const miss = H.settle(e2, { numbers: [1, 3, 4, 6, 7] });
+  assert.equal(miss.byPlay[2].hits, 0); assert.equal(miss.win, 0); assert.equal(miss.cost, 150);
+  const skip = H.settle({ ...e2, bought: false }, { numbers: [2, 5, 17, 28, 37] });
+  assert.equal(skip.cost, 0); assert.equal(skip.win, 0); assert.equal(skip.byPlay[2].hits, 3);
+  const e34 = { drawDate: '2026-10-31', numbers: four, plays: [3, 4], bought: true, source: 'self' };
+  const r34 = H.settle(e34, { numbers: [2, 5, 17, 28, 37] });
+  assert.equal(r34.byPlay[3].hits, 1); assert.equal(r34.byPlay[3].win, 11250);
+  assert.equal(r34.byPlay[4].hits, 0); assert.equal(r34.byPlay[4].win, 0);
+  assert.equal(r34.cost, 125); assert.equal(r34.win, 11250);
+  assert.equal(H.isSelfPick({ source: 'self' }), true);
+  assert.equal(H.isSelfPick({ source: 'manual' }), true);
+  assert.equal(H.isSelfPick({ source: 'sug_b', server: true }), false);
+  console.log('self pick cost/settlement ok');
+}
+

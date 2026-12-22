@@ -55,4 +55,10 @@ const H = base(); stamp(H, 1); H.manualResults['2026-11-04'] = [1, 2, 3, 4, 5]; 
 const I = base(); stamp(I, 1); applyDoc(I, mergeDocs(toDoc(I), toDoc(H)));
 assert.deepEqual(I.manualResults['2026-11-04'], [1, 2, 3, 4, 5]); assert.equal(I.settings.cap, 999);
 const before = clone(I._sync.meta); stamp(I, 9999); assert.deepEqual(I._sync.meta, before);
+// 自己選的樂合存在 lehe.entries，同步鍵仍是 l:id
+const J = base(); stamp(J, 1);
+J.lehe.entries.push({ id: 'self1', drawDate: '2026-12-22', numbers: [2, 5, 17, 30], plays: [2], bought: true, source: 'self' }); stamp(J, 80);
+assert.equal(toDoc(J).records['l:self1'].source, 'self');
+const K = base(); stamp(K, 1); applyDoc(K, mergeDocs(toDoc(K), toDoc(J)));
+assert.equal(K.lehe.entries.length, 1); assert.equal(K.lehe.entries[0].bought, true); assert.deepEqual(K.lehe.entries[0].numbers, [2, 5, 17, 30]);
 console.log('sync tests ok');
