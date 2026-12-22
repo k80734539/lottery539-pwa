@@ -17,6 +17,16 @@ export function validPlays(plays, n) { return Array.isArray(plays) && plays.leng
 /** 每種玩法的注數 */
 export function ticketCount(nums, plays) { return Object.fromEntries(plays.map(k => [k, C(nums.length, k)])); }
 export function entryCost(entry, settings = DEFAULT_SETTINGS) { return Object.values(ticketCount(entry.numbers, entry.plays)).reduce((a, b) => a + b, 0) * settings.price * (entry.mult || 1); }
+/** 自己選號的即時注數與花費：只計號碼數夠的玩法 */
+export function playBreakdown(nums, plays, settings = DEFAULT_SETTINGS) {
+  const n = Array.isArray(nums) ? nums.length : 0;
+  const ps = (plays || []).filter(k => PLAYS.includes(k) && k <= n).slice().sort((a, b) => a - b);
+  const byPlay = ticketCount(nums || [], ps);
+  const tickets = Object.values(byPlay).reduce((a, b) => a + b, 0);
+  return { plays: ps, byPlay, tickets, cost: tickets * settings.price };
+}
+export const SELF_SOURCE = 'self';
+export function isSelfPick(e) { return !!e && (e.source === SELF_SOURCE || e.source === 'manual'); }
 /** 結算：回傳 {draw, hitNumbers, byPlay:{k:{tickets, hits, hitCombos, win}}, cost, win} */
 export function settle(entry, draw, settings = DEFAULT_SETTINGS) {
   if (!draw) return null;

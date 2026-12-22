@@ -107,3 +107,15 @@ details summary{cursor:pointer;min-height:36px;display:flex;align-items:center}
 tr.base td{color:var(--muted)}
 tr.sig td{font-weight:700}
 .tabs button{font-size:18px}
+.selflehe .picker{margin:8px 0 4px}
+.selflehe .picker button{min-height:46px;font-size:15px}
+.selflehe .balls{flex-wrap:wrap}
+.playtoggles{display:flex;gap:8px;margin:10px 0}
+.playtoggles button{flex:1;min-height:48px;font-weight:700;font-size:16px}
+.playtoggles button[aria-pressed=true]{background:var(--accent);color:var(--accent-t);border-color:var(--accent)}
+.selfcost{font-size:15px;margin:8px 0;font-variant-numeric:tabular-nums}
+.selfpick{border-top:1px solid var(--line);padding:12px 0}
+.selfpick:first-of-type{border-top:0}
+.buytoggle{min-height:44px;min-width:96px;font-weight:700}
+.buytoggle.on{background:color-mix(in srgb,var(--ok) 18%,var(--card));color:var(--ok);border-color:var(--ok)}
+.selfpast{margin-top:8px}
