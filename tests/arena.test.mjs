@@ -242,3 +242,50 @@ console.log('today focus ok');
 }
 console.log('week champion ok');
 
+// 擂台戰績：命中整理、下期延續
+{
+  assert.equal(A.followingDrawDate('2026-10-31'), '2026-11-02'); // 週六的下一期是週一
+  assert.equal(A.followingDrawDate('2026-11-02'), '2026-11-03');
+  const settled = [
+    { date: '2026-11-02', hits: { random: 1, hot30: 2, o_hot: 0 } },
+    { date: '2026-11-03', hits: { random: 0, hot30: 1 } }, // o_hot 這天沒選號
+    { date: '2026-11-04', hits: { random: 2, hot30: 3, o_hot: 1 } },
+    { date: '2026-11-06', hits: { random: 1, hot30: 2, o_hot: 4 } }, // 缺 11-05，不算 11-04 的下期
+  ];
+  const sum = A.hitSummary(settled, ['random', 'hot30', 'o_hot']);
+  assert.deepEqual(sum.random, { n: 4, total: 4, d0: 1, d1: 2, d2: 1, d3: 0, ge2: 1 });
+  assert.deepEqual(sum.hot30, { n: 4, total: 8, d0: 0, d1: 1, d2: 2, d3: 1, ge2: 3 });
+  assert.deepEqual(sum.o_hot, { n: 3, total: 5, d0: 1, d1: 1, d2: 0, d3: 1, ge2: 1 });
+  const nx = A.nextHitAfter(settled, ['random', 'hot30', 'o_hot']);
+  // random: 11-02 中1 → 11-03 中0；11-03 中0 不算；11-04 中2 但下期缺
+  assert.deepEqual(nx.random.after1, { n: 1, h0: 1, h1: 0, ge2: 0 });
+  assert.deepEqual(nx.random.after2, { n: 0, h0: 0, h1: 0, ge2: 0 });
+  // hot30: 11-02 中2 → 11-03 中1；11-03 中1 → 11-04 中3
+  assert.deepEqual(nx.hot30.after1, { n: 1, h0: 0, h1: 0, ge2: 1 });
+  assert.deepEqual(nx.hot30.after2, { n: 1, h0: 0, h1: 1, ge2: 0 });
+  // o_hot: 11-02 中0 不算；11-03 沒有；11-04 中1 但下期缺
+  assert.deepEqual(nx.o_hot.after1, { n: 0, h0: 0, h1: 0, ge2: 0 });
+  assert.equal(A.hitSummary([], ['random']).random.n, 0);
+}
+{
+  const entries = rd('arena_picks.json').entries;
+  const { dist, settled } = A.settleEntries(entries, map);
+  const sum = A.hitSummary(settled);
+  for (const id of A.ARENA_IDS) {
+    if (!dist[id]) { assert.equal(sum[id].n, 0); continue; }
+    const d = dist[id];
+    assert.equal(sum[id].n, d.reduce((a, b) => a + b, 0), id + ' 期數');
+    assert.equal(sum[id].total, d.reduce((a, c, k) => a + c * k, 0), id + ' 總命中');
+    assert.equal(sum[id].d0, d[0]); assert.equal(sum[id].d1, d[1]); assert.equal(sum[id].d2, d[2]);
+    assert.equal(sum[id].d3, d[3] + d[4]); assert.equal(sum[id].ge2, d[2] + d[3] + d[4]);
+  }
+  const nx = A.nextHitAfter(settled);
+  for (const id of A.ARENA_IDS) {
+    for (const k of ['after1', 'after2']) {
+      const b = nx[id][k];
+      assert.equal(b.h0 + b.h1 + b.ge2, b.n, id + ' ' + k);
+    }
+  }
+}
+console.log('arena stats ok');
+
