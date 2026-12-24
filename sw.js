@@ -1,4 +1,4 @@
-const VERSION = 'v24';
+const VERSION = 'v25';
 const SHELL = `shell-${VERSION}`;
 const DATA = `data-${VERSION}`;
 const FILES = ['./', 'index.html', 'css/style.css', 'js/app.js', 'js/logic.js', 'js/store.js', 'js/arena.js', 'js/lehe.js', 'js/chart.js', 'js/sync.js', 'js/original.js', 'js/suggest.js', 'js/track.js', 'js/three.js', 'manifest.webmanifest',

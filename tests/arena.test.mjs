@@ -257,15 +257,35 @@ console.log('week champion ok');
   assert.deepEqual(sum.hot30, { n: 4, total: 8, d0: 0, d1: 1, d2: 2, d3: 1, ge2: 3 });
   assert.deepEqual(sum.o_hot, { n: 3, total: 5, d0: 1, d1: 1, d2: 0, d3: 1, ge2: 1 });
   const nx = A.nextHitAfter(settled, ['random', 'hot30', 'o_hot']);
-  // random: 11-02 中1 → 11-03 中0；11-03 中0 不算；11-04 中2 但下期缺
+  // random: 11-02 中1 → 11-03 中0；11-03 中0 → 11-04 中2；11-04 中2 但下期缺
+  assert.deepEqual(nx.random.after0, { n: 1, h0: 0, h1: 0, ge2: 1 });
   assert.deepEqual(nx.random.after1, { n: 1, h0: 1, h1: 0, ge2: 0 });
   assert.deepEqual(nx.random.after2, { n: 0, h0: 0, h1: 0, ge2: 0 });
-  // hot30: 11-02 中2 → 11-03 中1；11-03 中1 → 11-04 中3
+  // hot30: 11-02 中2 → 11-03 中1；11-03 中1 → 11-04 中3；沒有中 0 顆
+  assert.deepEqual(nx.hot30.after0, { n: 0, h0: 0, h1: 0, ge2: 0 });
   assert.deepEqual(nx.hot30.after1, { n: 1, h0: 0, h1: 0, ge2: 1 });
   assert.deepEqual(nx.hot30.after2, { n: 1, h0: 0, h1: 1, ge2: 0 });
-  // o_hot: 11-02 中0 不算；11-03 沒有；11-04 中1 但下期缺
+  // o_hot: 11-02 中0 但 11-03 沒選號；11-04 中1 但下期缺
+  assert.deepEqual(nx.o_hot.after0, { n: 0, h0: 0, h1: 0, ge2: 0 });
   assert.deepEqual(nx.o_hot.after1, { n: 0, h0: 0, h1: 0, ge2: 0 });
   assert.equal(A.hitSummary([], ['random']).random.n, 0);
+}
+{
+  // after0：下期中 0、1、2+ 都要算；中 3 顆以上不算 after0；缺天或下期沒選號不算
+  const settled = [
+    { date: '2026-11-02', hits: { random: 0, hot30: 0, o_hot: 0 } },
+    { date: '2026-11-03', hits: { random: 0, hot30: 1, o_hot: 2 } },
+    { date: '2026-11-04', hits: { random: 0, hot30: 0 } }, // o_hot 這天沒選號
+    { date: '2026-11-05', hits: { random: 1, hot30: 3, o_hot: 0 } },
+    { date: '2026-11-07', hits: { random: 0, hot30: 0, o_hot: 1 } }, // 缺 11-06，不算 11-05 的下期
+  ];
+  const nx = A.nextHitAfter(settled, ['random', 'hot30', 'o_hot']);
+  // random: 11-02 中0 → 11-03 中0；11-03 中0 → 11-04 中0；11-04 中0 → 11-05 中1
+  assert.deepEqual(nx.random.after0, { n: 3, h0: 2, h1: 1, ge2: 0 });
+  // hot30: 11-02 中0 → 11-03 中1；11-04 中0 → 11-05 中3；11-05 中3 不算 after0
+  assert.deepEqual(nx.hot30.after0, { n: 2, h0: 0, h1: 1, ge2: 1 });
+  // o_hot: 11-02 中0 → 11-03 中2；11-03 中2 不算 after0；11-04 沒選號；11-05 缺下期
+  assert.deepEqual(nx.o_hot.after0, { n: 1, h0: 0, h1: 0, ge2: 1 });
 }
 {
   const entries = rd('arena_picks.json').entries;
@@ -281,7 +301,7 @@ console.log('week champion ok');
   }
   const nx = A.nextHitAfter(settled);
   for (const id of A.ARENA_IDS) {
-    for (const k of ['after1', 'after2']) {
+    for (const k of ['after0', 'after1', 'after2']) {
       const b = nx[id][k];
       assert.equal(b.h0 + b.h1 + b.ge2, b.n, id + ' ' + k);
     }

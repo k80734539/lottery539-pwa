@@ -765,10 +765,11 @@ function renderArenaStats() {
     ${G.lineChart({ series, labels: ap.dates.map(shortDate), zeroLine: true, digits: 0 })}
     ${G.legend(A.ARENA.map(s => ({ id: s.id, name: s.name, color: colorOf(s.id) })), hiddenLh, 'chart-lh')}
     <div class="small-print astats-note">這張圖只是模擬每天都買的話會怎樣，不是你真的花的錢。</div></div>
-  <div class="card"><h2>中了之後，下一期怎樣</h2>
+  <div class="card"><h2>中了 0、1、或 2 顆之後，下一期怎樣</h2>
+    ${nextHitTable('這期中 0 顆之後', nextRows, 'after0')}
     ${nextHitTable('這期中 1 顆之後', nextRows, 'after1')}
     ${nextHitTable('這期中 2 顆之後', nextRows, 'after2')}
-    <div class="small-print astats-note">看某個策略這期剛好中 1 顆、或剛好中 2 顆之後，下一個開獎日又中 0 顆、1 顆、或 2 顆以上的次數。中間缺一天就不算。</div></div>`;
+    <div class="small-print astats-note">看某個策略這期剛好中 0 顆、剛好中 1 顆、或剛好中 2 顆之後，下一個開獎日又中 0 顆、1 顆、或 2 顆以上的次數。中間缺一天就不算。</div></div>`;
 }
 function onArenaStatsClick(e) {
   const t = e.target.closest('[data-act]'); if (!t) return;

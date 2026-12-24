@@ -439,12 +439,12 @@ export function hitSummary(settled, ids = ARENA_IDS) {
 }
 
 /**
- * 這期剛好中 1 顆或剛好中 2 顆之後，下一個開獎日又中 0、1、或 2 顆以上的次數。
+ * 這期剛好中 0 顆、剛好中 1 顆、或剛好中 2 顆之後，下一個開獎日又中 0、1、或 2 顆以上的次數。
  * 只算「下一個開獎日也有這策略的已開獎紀錄」；中間缺一天就不算。
  */
 export function nextHitAfter(settled, ids = ARENA_IDS) {
   const empty = () => ({ n: 0, h0: 0, h1: 0, ge2: 0 });
-  const out = Object.fromEntries(ids.map(id => [id, { after1: empty(), after2: empty() }]));
+  const out = Object.fromEntries(ids.map(id => [id, { after0: empty(), after1: empty(), after2: empty() }]));
   const chrono = [...(settled || [])].sort((a, b) => (a.date < b.date ? -1 : 1));
   const byDate = new Map(chrono.map(st => [st.date, st]));
   for (const st of chrono) {
@@ -453,7 +453,7 @@ export function nextHitAfter(settled, ids = ARENA_IDS) {
     for (const id of ids) {
       const h0 = st.hits?.[id], h1 = nxt.hits?.[id];
       if (h0 === undefined || h1 === undefined) continue;
-      const bucket = h0 === 1 ? out[id].after1 : h0 === 2 ? out[id].after2 : null;
+      const bucket = h0 === 0 ? out[id].after0 : h0 === 1 ? out[id].after1 : h0 === 2 ? out[id].after2 : null;
       if (!bucket) continue;
       bucket.n++;
       if (h1 <= 0) bucket.h0++;
