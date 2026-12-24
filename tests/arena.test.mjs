@@ -309,3 +309,94 @@ console.log('week champion ok');
 }
 console.log('arena stats ok');
 
+// 殺牌：上期開過、擂台 0 票、KM 與擂台撞號
+{
+  const picks = {
+    a: [1, 2, 3, 4], b: [1, 2, 5, 6], c: [1, 7, 8, 9], d: [10, 11, 12, 13],
+  };
+  const k = A.killPicks(picks, [4, 14, 15, 16, 17], [1, 2, 10, 20, 21]);
+  assert.deepEqual(k.prev, [4, 14, 15, 16, 17]);
+  assert.ok(k.zero.includes(18) && k.zero.includes(39) && !k.zero.includes(1) && !k.zero.includes(4));
+  assert.deepEqual(k.zero, k.zero.slice().sort((a, b) => a - b));
+  assert.equal(new Set(k.zero).size, k.zero.length);
+  assert.deepEqual(k.kmOverlap, [1]); // 1 有 3 票；2 只有 2 票；10 只有 1 票
+  assert.deepEqual(k.all, [...new Set([...k.prev, ...k.zero, ...k.kmOverlap])].sort((a, b) => a - b));
+  assert.equal(k.kmReady, true);
+  const noKm = A.killPicks(picks, [4, 14, 15, 16, 17], null);
+  assert.deepEqual(noKm.kmOverlap, []);
+  assert.equal(noKm.kmReady, false);
+  assert.deepEqual(A.killPicks(picks, { numbers: [17, 4, 15, 16, 14] }, [1, 2, 10, 20, 21]).prev, [4, 14, 15, 16, 17]);
+
+  const drawn = A.killOutcome([1, 4, 18], [4, 14, 15, 16, 17]);
+  assert.deepEqual(drawn.broke, [4]);
+  assert.deepEqual(drawn.killed, [1, 18]);
+  assert.equal(drawn.clean, false);
+  assert.equal(A.killOutcomeText([1, 18, 19], [4, 14, 15, 16, 17]), '全殺中！這 3 顆都沒開');
+  assert.equal(A.killOutcomeText([1, 4, 18], [4, 14, 15, 16, 17]), '殺中 2/3 顆，漏開 04');
+
+  const dm = new Map([
+    ['2026-11-02', { date: '2026-11-02', issue: '115265', numbers: [29, 31, 33, 35, 38] }],
+    ['2026-11-03', { date: '2026-11-03', issue: '115266', numbers: [5, 10, 30, 32, 34] }],
+  ]);
+  assert.equal(A.prevDrawBefore('2026-11-03', dm).date, '2026-11-02');
+  assert.equal(A.issueOnDate('2026-11-03', dm), '115266');
+  assert.equal(A.issueOnDate('2026-11-04', dm), '115267');
+  assert.deepEqual(A.kmPicksOf('115266', { 115266: [7, 10, 15, 28, 32] }), [7, 10, 15, 28, 32]);
+  assert.equal(A.kmPicksOf('115999', { 115266: [7, 10, 15, 28, 32] }), null);
+
+  const full = Object.fromEntries(A.ARENA_IDS.map(id => [id, [1, 2, 3, 4]]));
+  const eOk = { drawDate: '2026-11-03', lockedAt: '2026-11-03T08:00:00+08:00', picks: full };
+  const eLate = { drawDate: '2026-11-03', lockedAt: '2026-11-03T21:00:00+08:00', picks: full };
+  const eWait = { drawDate: '2026-11-04', lockedAt: '2026-11-04T08:00:00+08:00', picks: full };
+  const st = A.killStats([eOk, eLate, eWait], dm, { 115266: [1, 5, 10, 20, 21] });
+  assert.equal(st.prev.n, 1);
+  assert.equal(st.prev.avg, 5);
+  assert.equal(st.zero.n, 1);
+  assert.equal(st.kmOverlap.n, 1);
+  assert.equal(st.all.n, 1);
+  assert.ok(st.prev.missPct >= 0 && st.prev.missPct <= 100);
+  assert.ok(st.prev.cleanN <= st.prev.n);
+  const noKmSt = A.killStats([eOk], dm, {});
+  assert.equal(noKmSt.kmOverlap.n, 0);
+  assert.equal(noKmSt.prev.n, 1);
+}
+{
+  const entries = rd('arena_picks.json').entries;
+  const km = rd('k3km8000_picks.json').picks;
+  const e24 = entries.find(x => x.drawDate === '2026-12-24');
+  assert.ok(e24);
+  assert.equal(A.issueOnDate('2026-12-24', map), '115310');
+  const prev24 = A.prevDrawBefore('2026-12-24', map);
+  assert.equal(prev24.date, '2026-12-23');
+  const k24 = A.killPicks(e24.picks, prev24.numbers, A.kmPicksOf('115310', km));
+  assert.deepEqual(k24.prev, [...prev24.numbers].sort((a, b) => a - b));
+  assert.equal(k24.prev.length, 5);
+  const counts = A.pickCounts(e24.picks);
+  assert.ok(k24.zero.every(n => !counts[n]));
+  assert.ok([...Array(39)].every((_, i) => counts[i + 1] || k24.zero.includes(i + 1)));
+  assert.ok(k24.kmReady);
+  assert.ok(k24.kmOverlap.every(n => km['115310'].includes(n) && counts[n] >= 3));
+  assert.deepEqual(k24.all, [...new Set([...k24.prev, ...k24.zero, ...k24.kmOverlap])].sort((a, b) => a - b));
+
+  const e23 = entries.find(x => x.drawDate === '2026-12-23');
+  const d23 = map.get('2026-12-23');
+  const k23 = A.killPicks(e23.picks, A.prevDrawBefore('2026-12-23', map).numbers, A.kmPicksOf(d23.issue, km));
+  const out23 = A.killOutcome(k23.all, d23.numbers);
+  assert.equal(out23.killed.length + out23.broke.length, k23.all.length);
+  assert.equal(A.killOutcomeText(k23.all, d23.numbers).includes('殺'), true);
+
+  const st = A.killStats(entries, map, km);
+  assert.ok(st.prev.n >= 40 && st.zero.n === st.prev.n && st.all.n === st.prev.n);
+  assert.ok(st.kmOverlap.n > 0 && st.kmOverlap.n <= st.all.n);
+  for (const key of ['prev', 'zero', 'kmOverlap', 'all']) {
+    const r = st[key];
+    assert.ok(r.avg >= 0);
+    assert.ok(r.missPct === null || (r.missPct >= 0 && r.missPct <= 100));
+    assert.ok(r.cleanN <= r.n);
+    assert.ok(r.cleanPct === null || (r.cleanPct >= 0 && r.cleanPct <= 100));
+  }
+  const late = entries.map(e => ({ ...e, lockedAt: e.drawDate + 'T21:00:00+08:00' }));
+  assert.equal(A.killStats(late, map, km).all.n, 0);
+}
+console.log('kill numbers ok');
+

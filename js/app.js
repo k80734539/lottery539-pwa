@@ -289,6 +289,33 @@ function strategiesByRate(ids, rates = null) {
   const rows = [...new Set(ids)].map(id => rates[id] || { id, mean: -1, n: -1 });
   return A.rankByHitRate(rows).map(r => A.ARENA.find(s => s.id === r.id)).filter(Boolean);
 }
+function kmPickMap() { return (trackData && trackData.picks) || {}; }
+function killBalls(nums, drawNums) {
+  if (!nums.length) return '<div class="small-print">沒有</div>';
+  if (!drawNums) return `<div class="balls wrap">${nums.map(n => `<span class="ball small">${String(n).padStart(2, '0')}</span>`).join('')}</div>`;
+  const drawn = new Set(drawNums);
+  return `<div class="balls wrap">${nums.map(n => `<span class="ball small ${drawn.has(n) ? 'broke' : 'killed'}">${String(n).padStart(2, '0')}</span>`).join('')}</div>`;
+}
+function todayKill(date, picks, drawNums) {
+  if (!trackData && !trackLoading) loadTrack();
+  const prev = A.prevDrawBefore(date, drawMap);
+  const issue = (drawMap.get(date)?.issue) || A.issueOnDate(date, drawMap);
+  const km = A.kmPicksOf(issue, kmPickMap());
+  const k = A.killPicks(picks, prev?.numbers || [], km);
+  const drawn = !!drawNums;
+  const row = (label, nums, extra = '') => `<div class="kill-row"><div class="kill-label">${label}</div>${extra || killBalls(nums, drawn ? drawNums : null)}</div>`;
+  const kmRow = k.kmReady
+    ? row(`KM 與擂台撞號（${k.kmOverlap.length} 顆）`, k.kmOverlap)
+    : `<div class="kill-row"><div class="kill-label">KM 與擂台撞號</div><div class="small-print">KM 尚未報號</div></div>`;
+  return `<div class="card kill-card"><h2 style="margin:0 0 8px">今日殺牌（比較不會開）</h2>
+    <div class="small-print">共 ${k.all.length} 顆</div>
+    ${killBalls(k.all, drawn ? drawNums : null)}
+    ${drawn ? `<div class="alert ${A.killOutcome(k.all, drawNums).clean ? 'info' : 'warn'}" style="margin-top:8px">${A.killOutcomeText(k.all, drawNums)}</div>
+    <div class="small-print">綠色＝沒開（殺中），紅色＝開出來（破功）</div>` : ''}
+    ${row(`上期開過（${k.prev.length} 顆）`, k.prev)}
+    ${row(`擂台 0 票（${k.zero.length} 顆）`, k.zero)}
+    ${kmRow}</div>`;
+}
 function todayFocus(picks, drawNums) {
   const f = A.focusCard(picks, drawNums || null);
   if (!f.top.length) return '';
@@ -656,7 +683,7 @@ function renderArena() {
     const todayList = e ? strategiesByRate(Object.keys(e.picks)) : [];
     const stratCards = todayList.map(s => `<div class="pickcard"><div class="row between"><span><span class="sname">${s.name}</span> <span class="tag">${fmtHitPct(rates[s.id])}</span> <span class="tag ${s.kind === 'baseline' ? '' : 'ok'}">${s.kind === 'baseline' ? '基準' : s.kind === 'original' ? '原版' : '新'}</span></span><button class="small" data-act="acopy" data-id="${s.id}">📋 複製</button></div>
         <div class="small-print">${s.desc}</div>${balls(e.picks[s.id], { small: true, hit: todayDraw ? e.picks[s.id].filter(n => todayDraw.numbers.includes(n)) : [] })}</div>`).join('');
-    body = e ? `${championCard(date, e)}${todayFocus(e.picks, todayDraw && todayDraw.numbers)}
+    body = e ? `${championCard(date, e)}${todayFocus(e.picks, todayDraw && todayDraw.numbers)}${todayKill(date, e.picks, todayDraw && todayDraw.numbers)}
       <div class="row between" style="margin:8px 0 4px"><span class="sname">${fmtDate(date)}</span><span class="tag ok">已自動鎖定</span></div>
       <details class="card" id="arena-all-strats"><summary>展開看全部策略</summary>
       <div class="small-print">鎖定於 ${new Date(e.lockedAt).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false })}（台灣時間）・指紋 <code>${e.fp}</code>・使用到 ${e.histLast || '—'} 為止的 ${e.histCount} 期資料（只看過去）・命中率＝平均命中 ÷ 4</div>
@@ -725,6 +752,22 @@ function nextHitTable(title, rows, key) {
   return `<h2 style="margin:12px 0 6px">${title}</h2>
     <div class="tablewrap"><table class="astats-table"><thead><tr><th>策略</th><th>次數</th><th>下期0</th><th>下期1</th><th>下期2+</th></tr></thead><tbody>${body}</tbody></table></div>`;
 }
+function killStatsCard() {
+  if (!trackData && !trackLoading) loadTrack();
+  const src = serverArena.length ? serverArena : S.state.arena.entries.filter(x => x.source === 'server');
+  const st = A.killStats(src, drawMap, kmPickMap());
+  const rows = [
+    ['上期開過', st.prev],
+    ['擂台 0 票', st.zero],
+    ['KM 與擂台撞號', st.kmOverlap],
+    ['全部合併', st.all],
+  ];
+  const pct = v => (v === null || v === undefined ? '—' : v.toFixed(1) + '%');
+  const body = rows.map(([name, r]) => `<tr><td class="sname">${name}</td><td>${r.n}</td><td>${r.n ? r.avg.toFixed(1) : '—'}</td><td>${pct(r.missPct)}</td><td>${r.n ? `${r.cleanN}（${r.cleanPct.toFixed(0)}%）` : '—'}</td></tr>`).join('');
+  return `<div class="card"><h2>殺牌準度統計</h2>
+    <div class="tablewrap"><table class="astats-table"><thead><tr><th>規則</th><th>期數</th><th>平均顆數</th><th>沒開率</th><th>全殺中</th></tr></thead><tbody>${body}</tbody></table></div>
+    <div class="small-print astats-note">沒開率是這些殺牌號碼裡，開獎沒開出來的比例。全殺中是整期殺的號碼一顆都沒開出來。</div></div>`;
+}
 function renderArenaStats() {
   const { settled } = arenaSettled();
   const sum = A.hitSummary(settled, A.ARENA_IDS);
@@ -734,7 +777,7 @@ function renderArenaStats() {
     <div class="small-print" style="font-size:13px">這裡整理「擂台」已經開獎的選號。數字跟擂台頁的即時排行用同一批紀錄。每期每個策略選 4 碼，看中了幾顆開獎號碼。</div>
     <div class="tiles" style="margin-top:8px"><div class="tile">已開獎期數<b>${settled.length}</b></div><div class="tile">策略數<b>${ranked.length || A.ARENA.length}</b></div></div></div>`;
   if (!settled.length) {
-    view.innerHTML = `${NOTICE}${intro}<div class="card muted">還沒有已開獎的擂台紀錄。開獎之後，這裡會自動出現統計。</div>`;
+    view.innerHTML = `${NOTICE}${intro}${killStatsCard()}<div class="card muted">還沒有已開獎的擂台紀錄。開獎之後，這裡會自動出現統計。</div>`;
     return;
   }
   const al = H.arenaLehe(settled, A.ARENA_IDS);
@@ -746,6 +789,7 @@ function renderArenaStats() {
   const ap = H.arenaPLSeries(settled, A.ARENA_IDS, H.DEFAULT_SETTINGS);
   const series = A.ARENA.filter(s => !hiddenLh.has(s.id)).map(s => ({ id: s.id, name: s.name, color: colorOf(s.id), values: ap.byId[s.id], bold: s.id === 'random', dash: s.kind === 'original' }));
   view.innerHTML = `${NOTICE}${intro}
+  ${killStatsCard()}
   <div class="card"><h2>每個策略中了幾顆</h2>
     <div class="tablewrap"><table class="astats-table"><thead><tr><th>策略</th><th>期數</th><th>總命中</th><th>至少2顆</th></tr></thead><tbody>
     ${ranked.map(s => { const o = sum[s.id]; return `<tr class="${s.id === 'random' ? 'base' : ''}"><td class="sname">${s.name}</td><td>${o.n}</td><td>${o.total}</td><td>${o.ge2}</td></tr>`; }).join('')}
@@ -1052,7 +1096,7 @@ async function loadTrack(force = false) {
   const { manual, removed } = T.pruneManual(trackBase, tkManual());
   if (removed.length) try { localStorage.setItem(T.MANUAL_KEY, JSON.stringify(manual)); } catch {}
   trackData = T.mergeManual(trackBase, manual);
-  trackLoading = false; if (tab === 'track') render();
+  trackLoading = false; if (tab === 'track' || tab === 'arena' || tab === 'astats') render();
   if (removed.length) toast(`自動資料已有第 ${removed.join('、')} 期，自己補的已收掉`);
 }
 /** 預設要補的期別：最近一期已開獎的下一期；若已經有了就再往後一期 */
@@ -1367,6 +1411,7 @@ window.addEventListener('error', e => console.error('app error', e.message));
   await loadHistory();
   rebuild(); lastNext = L.nextDrawDate();
   render();
+  loadTrack();
   try { navigator.storage?.persist?.(); } catch {}
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   cloudSync(false);
