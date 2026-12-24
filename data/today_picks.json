@@ -301,7 +301,50 @@
    ],
    "fp": "078972774ba7",
    "source": "server"
+  },
+  {
+   "drawDate": "2026-12-25",
+   "lockedAt": "2026-12-24T14:22:14.824Z",
+   "histLast": "2026-12-24",
+   "histCount": 1401,
+   "sets": [
+    {
+     "strategy": "hotcold",
+     "numbers": [
+      5,
+      7,
+      13,
+      14,
+      17
+     ],
+     "bought": false
+    },
+    {
+     "strategy": "random",
+     "numbers": [
+      1,
+      8,
+      17,
+      25,
+      33
+     ],
+     "bought": false
+    },
+    {
+     "strategy": "coverage",
+     "numbers": [
+      6,
+      20,
+      21,
+      26,
+      36
+     ],
+     "bought": false
+    }
+   ],
+   "fp": "747bb2be3722",
+   "source": "server"
   }
  ],
- "updated": "2026-12-23T14:23:11.256Z"
+ "updated": "2026-12-24T14:22:14.824Z"
 }
