@@ -108,6 +108,17 @@ details summary{cursor:pointer;min-height:36px;display:flex;align-items:center}
 .kill-card .balls{margin:6px 0 4px}
 .kill-row{padding:10px 0;border-top:1px solid var(--line)}
 .kill-label{font-weight:600;font-size:14px;margin-bottom:4px}
+.kill-hist-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 8px;margin:0 0 8px}
+.kill-hist-head h2{margin:0}
+.kill-hist-draw{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 4px}
+.kill-hist .kill-row{padding:8px 0}
+.kill-hist .kill-label{font-size:13px}
+.kill-hist-sum{margin:8px 0 0;font-size:13px;font-weight:600}
+.kill-hist-more{margin-top:12px;border-top:1px solid var(--line);padding-top:4px}
+.kill-hist-more>summary{font-weight:600;font-size:14px}
+.kill-hist-item{padding:10px 0;border-top:1px solid var(--line)}
+.kill-hist-item:first-of-type{border-top:0}
+.kill-hist-item .kill-hist-title{font-weight:700;font-size:14px;margin:0 0 6px}
 .pickcard{border-top:1px solid var(--line);padding:10px 0}
 .pickcard:first-of-type{border-top:0}
 tr.base td{color:var(--muted)}

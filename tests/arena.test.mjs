@@ -398,5 +398,36 @@ console.log('arena stats ok');
   const late = entries.map(e => ({ ...e, lockedAt: e.drawDate + 'T21:00:00+08:00' }));
   assert.equal(A.killStats(late, map, km).all.n, 0);
 }
+{
+  const entries = rd('arena_picks.json').entries;
+  const km = rd('k3km8000_picks.json').picks;
+  const hist = A.killHistory(entries, map, km);
+  assert.ok(hist.length > 1 && hist.length <= 10);
+  for (let i = 1; i < hist.length; i++) assert.ok(hist[i - 1].date > hist[i].date, '新到舊');
+  assert.equal(hist[0].date, '2026-12-24');
+  assert.equal(hist[0].issue, '115310');
+  assert.deepEqual(hist[0].draw, [7, 14, 15, 16, 26]);
+  assert.deepEqual(hist[0].kill.kmOverlap, [17, 31, 38]);
+  assert.equal(hist[0].outcomes.kmOverlap.broke.length, 0);
+  assert.equal(hist[0].outcomes.kmOverlap.clean, true);
+  assert.deepEqual(hist[0].outcomes.prev.broke, [16]);
+  assert.deepEqual(hist[0].outcomes.zero.broke, [7, 26]);
+  const e24 = entries.find(x => x.drawDate === '2026-12-24');
+  const k24 = A.killPicks(e24.picks, A.prevDrawBefore('2026-12-24', map)?.numbers, A.kmPicksOf('115310', km));
+  assert.deepEqual(hist[0].kill, k24);
+  for (const key of ['prev', 'zero', 'kmOverlap', 'all']) {
+    assert.deepEqual(hist[0].outcomes[key], A.killOutcome(hist[0].kill[key], hist[0].draw));
+  }
+  const three = A.killHistory(entries, map, km, 3);
+  assert.equal(three.length, 3);
+  assert.deepEqual(three.map(h => h.date), hist.slice(0, 3).map(h => h.date));
+  assert.equal(A.killHistory(entries, map, km, 0).length, 0);
+  assert.equal(A.killHistory(entries, map, km, 1)[0].date, '2026-12-24');
+  const late = entries.map(e => ({ ...e, lockedAt: e.drawDate + 'T21:00:00+08:00' }));
+  assert.equal(A.killHistory(late, map, km).length, 0);
+  const pending = [{ ...e24, drawDate: '2026-12-25', lockedAt: '2026-12-25T08:00:00+08:00' }];
+  assert.equal(A.killHistory(pending, map, km).length, 0);
+}
 console.log('kill numbers ok');
+console.log('kill history ok');
 

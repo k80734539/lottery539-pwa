@@ -768,6 +768,44 @@ function killStatsCard() {
     <div class="tablewrap"><table class="astats-table"><thead><tr><th>規則</th><th>期數</th><th>平均顆數</th><th>沒開率</th><th>全殺中</th></tr></thead><tbody>${body}</tbody></table></div>
     <div class="small-print astats-note">沒開率是這些殺牌號碼裡，開獎沒開出來的比例。全殺中是整期殺的號碼一顆都沒開出來。</div></div>`;
 }
+function killHistMd(date) {
+  const [, m, day] = date.split('-');
+  return `${+m}/${+day}`;
+}
+function killHistBlock(item, { latest = false } = {}) {
+  const k = item.kill;
+  const drawNums = item.draw;
+  const row = (label, nums) => `<div class="kill-row"><div class="kill-label">${label}</div>${killBalls(nums, drawNums)}<div class="small-print">${A.killOutcomeText(nums, drawNums)}</div></div>`;
+  const kmRow = k.kmReady
+    ? row(`KM 與擂台撞號（${k.kmOverlap.length} 顆）`, k.kmOverlap)
+    : `<div class="kill-row"><div class="kill-label">KM 與擂台撞號</div><div class="small-print">KM 尚未報號</div></div>`;
+  const all = item.outcomes.all;
+  const sum = `全部合併 ${all.n} 顆：躲過 ${all.killed.length} 顆・破功 ${all.broke.length} 顆`;
+  const title = latest
+    ? `上一期殺牌（${killHistMd(item.date)} 第 ${item.issue} 期）`
+    : `${killHistMd(item.date)} 第 ${item.issue} 期`;
+  const head = latest
+    ? `<div class="kill-hist-head"><h2>${title}</h2></div>`
+    : `<div class="kill-hist-title">${title}</div>`;
+  return `<div class="kill-hist">${head}
+    <div class="kill-hist-draw"><span class="small-print">開獎</span>${balls(drawNums, { small: true, draw: true })}</div>
+    ${row(`上期開過（${k.prev.length} 顆）`, k.prev)}
+    ${row(`擂台 0 票（${k.zero.length} 顆）`, k.zero)}
+    ${kmRow}
+    <div class="kill-hist-sum">${sum}</div></div>`;
+}
+function killHistoryCard() {
+  if (!trackData && !trackLoading) loadTrack();
+  const src = serverArena.length ? serverArena : S.state.arena.entries.filter(x => x.source === 'server');
+  const hist = A.killHistory(src, drawMap, kmPickMap(), 10);
+  if (!hist.length) return '';
+  const latest = hist[0];
+  const older = hist.slice(1);
+  const more = older.length
+    ? `<details class="kill-hist-more"><summary>看更早的殺牌紀錄（共 ${older.length} 期）</summary>${older.map(item => `<div class="kill-hist-item">${killHistBlock(item)}</div>`).join('')}</details>`
+    : '';
+  return `<div class="card kill-card">${killHistBlock(latest, { latest: true })}${more}</div>`;
+}
 function renderArenaStats() {
   const { settled } = arenaSettled();
   const sum = A.hitSummary(settled, A.ARENA_IDS);
@@ -777,7 +815,7 @@ function renderArenaStats() {
     <div class="small-print" style="font-size:13px">這裡整理「擂台」已經開獎的選號。數字跟擂台頁的即時排行用同一批紀錄。每期每個策略選 4 碼，看中了幾顆開獎號碼。</div>
     <div class="tiles" style="margin-top:8px"><div class="tile">已開獎期數<b>${settled.length}</b></div><div class="tile">策略數<b>${ranked.length || A.ARENA.length}</b></div></div></div>`;
   if (!settled.length) {
-    view.innerHTML = `${NOTICE}${intro}${killStatsCard()}<div class="card muted">還沒有已開獎的擂台紀錄。開獎之後，這裡會自動出現統計。</div>`;
+    view.innerHTML = `${NOTICE}${intro}${killStatsCard()}${killHistoryCard()}<div class="card muted">還沒有已開獎的擂台紀錄。開獎之後，這裡會自動出現統計。</div>`;
     return;
   }
   const al = H.arenaLehe(settled, A.ARENA_IDS);
@@ -790,6 +828,7 @@ function renderArenaStats() {
   const series = A.ARENA.filter(s => !hiddenLh.has(s.id)).map(s => ({ id: s.id, name: s.name, color: colorOf(s.id), values: ap.byId[s.id], bold: s.id === 'random', dash: s.kind === 'original' }));
   view.innerHTML = `${NOTICE}${intro}
   ${killStatsCard()}
+  ${killHistoryCard()}
   <div class="card"><h2>每個策略中了幾顆</h2>
     <div class="tablewrap"><table class="astats-table"><thead><tr><th>策略</th><th>期數</th><th>總命中</th><th>至少2顆</th></tr></thead><tbody>
     ${ranked.map(s => { const o = sum[s.id]; return `<tr class="${s.id === 'random' ? 'base' : ''}"><td class="sname">${s.name}</td><td>${o.n}</td><td>${o.total}</td><td>${o.ge2}</td></tr>`; }).join('')}

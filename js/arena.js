@@ -550,6 +550,42 @@ export function killStats(entries, drawMap, kmByIssue = {}) {
 }
 
 /**
+ * 最近已開獎的殺牌紀錄（新到舊）。
+ * 篩選與 killStats 相同：伺服器鎖定（entryCounts）且該日已有開獎。
+ * 每筆：{ date, issue, draw, kill, outcomes }；kill 來自 killPicks，outcomes[k] 來自 killOutcome。
+ */
+export function killHistory(entries, drawMap, kmByIssue = {}, limit = 10) {
+  const done = [];
+  for (const e of entries || []) {
+    if (!e || !entryCounts(e)) continue;
+    const draw = drawMap instanceof Map ? drawMap.get(e.drawDate) : drawMap?.[e.drawDate];
+    if (!draw?.numbers) continue;
+    done.push({ e, draw });
+  }
+  done.sort((a, b) => (a.e.drawDate < b.e.drawDate ? 1 : a.e.drawDate > b.e.drawDate ? -1 : 0));
+  const cap = Number.isFinite(limit) ? Math.max(0, Math.floor(limit)) : 10;
+  return done.slice(0, cap).map(({ e, draw }) => {
+    const prev = prevDrawBefore(e.drawDate, drawMap);
+    const issue = String(draw.issue || issueOnDate(e.drawDate, drawMap) || '');
+    const km = kmPicksOf(issue, kmByIssue);
+    const kill = killPicks(e.picks, prev?.numbers, km);
+    const nums = draw.numbers;
+    return {
+      date: e.drawDate,
+      issue,
+      draw: nums,
+      kill,
+      outcomes: {
+        prev: killOutcome(kill.prev, nums),
+        zero: killOutcome(kill.zero, nums),
+        kmOverlap: killOutcome(kill.kmOverlap, nums),
+        all: killOutcome(kill.all, nums),
+      },
+    };
+  });
+}
+
+/**
  * 這期剛好中 0 顆、剛好中 1 顆、或剛好中 2 顆之後，下一個開獎日又中 0、1、或 2 顆以上的次數。
  * 只算「下一個開獎日也有這策略的已開獎紀錄」；中間缺一天就不算。
  */
