@@ -35,8 +35,11 @@ label.field{display:block;margin:8px 0;font-size:14px}
 .tabs button span{font-size:11px;margin-top:2px}
 .tabs button[aria-current=page]{color:var(--accent);font-weight:700}
 .balls{display:flex;gap:6px;flex-wrap:nowrap}
+.balls.wrap{flex-wrap:wrap}
 .ball{display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;border-radius:50%;background:var(--ball);color:var(--ball-t);font-weight:700;font-variant-numeric:tabular-nums;font-size:15px;border:2px solid transparent}
 .ball.hit{background:var(--hit);color:var(--hit-t);border-color:#e0a800}
+.ball.killed{background:var(--near);color:var(--near-t);border-color:var(--ok)}
+.ball.broke{background:color-mix(in srgb,var(--bad) 22%,var(--card));color:var(--bad);border-color:var(--bad)}
 .ball.near{background:var(--near);color:var(--near-t);border-color:var(--ok)}
 .ball.draw{background:var(--accent);color:var(--accent-t)}
 .ball.small{width:30px;height:30px;font-size:13px}
@@ -102,6 +105,9 @@ details summary{cursor:pointer;min-height:36px;display:flex;align-items:center}
 .astats-table th,.astats-table td{padding:7px 4px}
 .astats-table td:first-child,.astats-table th:first-child{white-space:normal;max-width:7.2em;line-height:1.25}
 .astats-note{margin:8px 0 0}
+.kill-card .balls{margin:6px 0 4px}
+.kill-row{padding:10px 0;border-top:1px solid var(--line)}
+.kill-label{font-weight:600;font-size:14px;margin-bottom:4px}
 .pickcard{border-top:1px solid var(--line);padding:10px 0}
 .pickcard:first-of-type{border-top:0}
 tr.base td{color:var(--muted)}

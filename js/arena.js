@@ -438,6 +438,117 @@ export function hitSummary(settled, ids = ARENA_IDS) {
   return out;
 }
 
+// ---------- 殺牌（比較不會開的號碼） ----------
+const uniqSort = nums => [...new Set((nums || []).map(Number).filter(n => Number.isInteger(n) && n >= 1 && n <= 39))].sort((a, b) => a - b);
+const drawList = drawMap => (drawMap instanceof Map ? [...drawMap.values()] : Object.values(drawMap || {}));
+
+/** 某個開獎日之前最近一次已開獎。 */
+export function prevDrawBefore(date, drawMap) {
+  let best = null;
+  for (const d of drawList(drawMap)) {
+    if (!d?.date || d.date >= date) continue;
+    if (!best || d.date > best.date) best = d;
+  }
+  return best;
+}
+
+/** 開獎日對應期號：已開獎用資料裡的期號；還沒開獎就從最近一期往後數開獎日。 */
+export function issueOnDate(date, drawMap) {
+  const hit = drawMap instanceof Map ? drawMap.get(date) : drawMap?.[date];
+  if (hit?.issue) return String(hit.issue);
+  const prev = prevDrawBefore(date, drawMap);
+  if (!prev?.issue) return '';
+  const raw = String(prev.issue);
+  let k = /^\d{9}$/.test(raw) ? +(raw.slice(0, 3) + raw.slice(-3)) : +raw.replace(/\D/g, '');
+  if (!Number.isFinite(k)) return '';
+  let cur = prev.date;
+  while (cur < date) {
+    cur = addDays(cur, 1);
+    if (isDrawDay(cur)) k++;
+  }
+  return cur === date && isDrawDay(date) ? String(k) : '';
+}
+
+/** 期號對應的 KM 報號；沒有就回 null。 */
+export function kmPicksOf(issue, kmByIssue) {
+  if (!issue || !kmByIssue) return null;
+  const p = kmByIssue[issue] || kmByIssue[String(issue)];
+  const nums = uniqSort(p);
+  return nums.length ? nums : null;
+}
+
+/**
+ * 某一期的殺牌號碼。
+ * prev：上期開過的號碼；zero：擂台 0 票；kmOverlap：KM 報號且被 ≥3 個策略選到；all：三種合併去重。
+ */
+export function killPicks(picks, prevDraw, kmPicks) {
+  const prev = uniqSort(Array.isArray(prevDraw) ? prevDraw : prevDraw?.numbers);
+  const counts = pickCounts(picks || {});
+  const zero = [];
+  for (let n = 1; n <= 39; n++) if (!counts[n]) zero.push(n);
+  const km = uniqSort(kmPicks);
+  const kmReady = km.length > 0;
+  const kmOverlap = kmReady ? km.filter(n => (counts[n] || 0) >= REPEAT_MIN) : [];
+  return { prev, zero, kmOverlap, all: uniqSort([...prev, ...zero, ...kmOverlap]), kmReady };
+}
+
+/** 開獎後：殺中（沒開）與破功（開出來）的號碼。 */
+export function killOutcome(nums, draw) {
+  const list = uniqSort(nums);
+  const drawn = new Set(uniqSort(draw));
+  const broke = list.filter(n => drawn.has(n));
+  const killed = list.filter(n => !drawn.has(n));
+  return { killed, broke, clean: broke.length === 0, n: list.length };
+}
+
+/** 開獎後的白話結果。 */
+export function killOutcomeText(nums, draw) {
+  const o = killOutcome(nums, draw);
+  if (!o.n) return '這期沒有殺牌號碼';
+  if (o.clean) return `全殺中！這 ${o.n} 顆都沒開`;
+  return `殺中 ${o.killed.length}/${o.n} 顆，漏開 ${o.broke.map(n => String(n).padStart(2, '0')).join('、')}`;
+}
+
+function emptyKillAcc() { return { n: 0, killed: 0, missed: 0, cleanN: 0 }; }
+function finishKillAcc(r) {
+  return {
+    n: r.n,
+    avg: r.n ? r.killed / r.n : 0,
+    missPct: r.killed ? r.missed / r.killed * 100 : null,
+    cleanN: r.cleanN,
+    cleanPct: r.n ? r.cleanN / r.n * 100 : null,
+  };
+}
+function addKillAcc(acc, nums, draw) {
+  const o = killOutcome(nums, draw);
+  acc.n++;
+  acc.killed += o.n;
+  acc.missed += o.killed.length;
+  if (o.clean) acc.cleanN++;
+}
+
+/**
+ * 伺服器鎖定且已開獎的擂台紀錄：三種規則與合併殺牌的期數、平均顆數、沒開率、全殺中。
+ * KM 撞號只統計該期已有 KM 報號的日子。
+ */
+export function killStats(entries, drawMap, kmByIssue = {}) {
+  const acc = { prev: emptyKillAcc(), zero: emptyKillAcc(), kmOverlap: emptyKillAcc(), all: emptyKillAcc() };
+  for (const e of entries || []) {
+    if (!e || !entryCounts(e)) continue;
+    const draw = drawMap instanceof Map ? drawMap.get(e.drawDate) : drawMap?.[e.drawDate];
+    if (!draw?.numbers) continue;
+    const prev = prevDrawBefore(e.drawDate, drawMap);
+    const issue = draw.issue || issueOnDate(e.drawDate, drawMap);
+    const km = kmPicksOf(issue, kmByIssue);
+    const k = killPicks(e.picks, prev?.numbers || [], km);
+    if (prev) addKillAcc(acc.prev, k.prev, draw.numbers);
+    addKillAcc(acc.zero, k.zero, draw.numbers);
+    if (k.kmReady) addKillAcc(acc.kmOverlap, k.kmOverlap, draw.numbers);
+    addKillAcc(acc.all, k.all, draw.numbers);
+  }
+  return { prev: finishKillAcc(acc.prev), zero: finishKillAcc(acc.zero), kmOverlap: finishKillAcc(acc.kmOverlap), all: finishKillAcc(acc.all) };
+}
+
 /**
  * 這期剛好中 0 顆、剛好中 1 顆、或剛好中 2 顆之後，下一個開獎日又中 0、1、或 2 顆以上的次數。
  * 只算「下一個開獎日也有這策略的已開獎紀錄」；中間缺一天就不算。
