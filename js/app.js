@@ -7,7 +7,7 @@ import * as G from './chart.js';
 import * as Y from './sync.js';
 import * as T from './track.js';
 import * as TH from './three.js';
-import { todayKillHtml, killHistBlockHtml } from './kill-view.js';
+import { todayKillHtml, killHistBlockHtml, strategyBallsHtml, KILL_OVERLAP_LEGEND, KILL_OVERLAP_LEGEND_SETTLED } from './kill-view.js';
 
 const $ = s => document.querySelector(s);
 const view = $('#view');
@@ -296,13 +296,15 @@ function strategiesByRate(ids, rates = null) {
   return A.rankByHitRate(rows).map(r => A.ARENA.find(s => s.id === r.id)).filter(Boolean);
 }
 function kmPickMap() { return (trackData && trackData.picks) || {}; }
-function todayKill(date, picks, drawNums) {
+function killOf(date, picks) {
   if (!trackData && !trackLoading) loadTrack();
   const prev = A.prevDrawBefore(date, drawMap);
   const issue = (drawMap.get(date)?.issue) || A.issueOnDate(date, drawMap);
   const km = A.kmPicksOf(issue, kmPickMap());
-  const k = A.killPicks(picks, prev?.numbers || [], km);
-  return todayKillHtml(k, drawNums);
+  return A.killPicks(picks, prev?.numbers || [], km);
+}
+function todayKill(date, picks, drawNums) {
+  return todayKillHtml(killOf(date, picks), drawNums);
 }
 function todayFocus(picks, drawNums) {
   const f = A.focusCard(picks, drawNums || null);
@@ -647,13 +649,14 @@ function championCard(date, localEntry) {
   if (!ch) return '';
   const se = serverArena.find(x => x.drawDate === date);
   const e = se || localEntry;
+  const killAll = e?.picks ? killOf(date, e.picks).all : [];
   const dateRange = `${shortDate(ch.dates[0])} ～ ${shortDate(ch.dates[ch.dates.length - 1])}`;
   const one = id => {
     const row = ch.rows.find(r => r.id === id);
     const picks = e?.picks?.[id];
     const combos = picks ? A.pairCombos(picks) : [];
     return `<div class="focus-combo" style="display:block"><div class="row between"><span class="sname">${A.nameOf(id)}</span><span class="tag ok">近${ch.dates.length}期中 ${row.total} 顆・二合 ${row.pairDays} 天</span></div>
-      ${picks ? `<div class="small-print" style="margin-top:6px">今天選的 4 碼</div>${balls(picks, { small: true })}
+      ${picks ? `<div class="small-print" style="margin-top:6px">今天選的 4 碼</div>${strategyBallsHtml(picks, { small: true, kill: killAll })}<div class="small-print kill-overlap-legend">${KILL_OVERLAP_LEGEND}</div>
       <div class="small-print" style="margin-top:6px">6 組二合（每組 25 元）</div>
       <div class="row" style="flex-wrap:wrap;gap:6px 4px;margin-top:4px">${combos.map(c => `<span class="tag" style="font-size:15px;padding:4px 10px">${A.fmtCombo(c)}</span>`).join('')}</div>` : '<div class="small-print">今天的選號還沒鎖定</div>'}</div>`;
   };
@@ -672,10 +675,13 @@ function renderArena() {
     const todayDraw = e && drawMap.get(date);
     const rates = e ? rateById() : {};
     const todayList = e ? strategiesByRate(Object.keys(e.picks)) : [];
+    const killAll = e ? killOf(date, e.picks).all : [];
+    const todayHits = id => todayDraw ? e.picks[id].filter(n => todayDraw.numbers.includes(n)) : [];
     const stratCards = todayList.map(s => `<div class="pickcard"><div class="row between"><span><span class="sname">${s.name}</span> <span class="tag">${fmtHitPct(rates[s.id])}</span> <span class="tag ${s.kind === 'baseline' ? '' : 'ok'}">${s.kind === 'baseline' ? '基準' : s.kind === 'original' ? '原版' : '新'}</span></span><button class="small" data-act="acopy" data-id="${s.id}">📋 複製</button></div>
-        <div class="small-print">${s.desc}</div>${balls(e.picks[s.id], { small: true, hit: todayDraw ? e.picks[s.id].filter(n => todayDraw.numbers.includes(n)) : [] })}</div>`).join('');
+        <div class="small-print">${s.desc}</div>${strategyBallsHtml(e.picks[s.id], { small: true, hit: todayHits(s.id), kill: killAll })}</div>`).join('');
     body = e ? `${championCard(date, e)}${todayFocus(e.picks, todayDraw && todayDraw.numbers)}${todayKill(date, e.picks, todayDraw && todayDraw.numbers)}
       <div class="row between" style="margin:8px 0 4px"><span class="sname">${fmtDate(date)}</span><span class="tag ok">已自動鎖定</span></div>
+      <div class="small-print kill-overlap-legend">${todayDraw ? KILL_OVERLAP_LEGEND_SETTLED : KILL_OVERLAP_LEGEND}</div>
       <details class="card" id="arena-all-strats"><summary>展開看全部策略</summary>
       <div class="small-print">鎖定於 ${new Date(e.lockedAt).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false })}（台灣時間）・指紋 <code>${e.fp}</code>・使用到 ${e.histLast || '—'} 為止的 ${e.histCount} 期資料（只看過去）・命中率＝平均命中 ÷ 4</div>
       ${e.origLockedAt ? `<div class="small-print">「你的策略」補上於 ${new Date(e.origLockedAt).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false })}（台灣時間，仍在 20:30 前）・指紋 <code>${e.origFp}</code></div>` : ''}
@@ -694,9 +700,13 @@ function renderArena() {
       ${settled.length ? `<div class="alert ${verdict.kind === 'diff' ? 'warn' : 'info'}">${verdict.text}</div>` : ''}
       <div class="small-print">95% 區間為平均命中的信賴區間；校正 p 為 Holm 多重比較校正後的最小 p 值（z 檢定與卡方）。理論隨機基準 ${A.MEAN4.toFixed(4)} 若落在區間內，就看不出差異。</div></div>
       ${settled.length ? (() => { const c = liveCurve(settled); return arenaChart(c.dates, c.byId, hiddenLive, 'chart-live', `共 ${settled.length} 期即時紀錄。期數少時線會劇烈跳動，這是正常的運氣波動。`); })() : ''}
-      ${settled.slice(0, 60).map((st, i) => `<details class="card"${i === 0 ? ' open' : ''}><summary><b>${fmtDate(st.date)}</b>${i === 0 ? '（最近一期）' : ''} <span class="small-print">最佳 ${Math.max(...Object.values(st.hits))} 顆</span></summary><div class="row" style="margin:6px 0"><span class="small-print">開獎</span>${balls(st.draw.numbers, { small: true, draw: true })}</div>
+      ${settled.slice(0, 60).map((st, i) => {
+        const killAll = killOf(st.date, st.picks).all;
+        return `<details class="card"${i === 0 ? ' open' : ''}><summary><b>${fmtDate(st.date)}</b>${i === 0 ? '（最近一期）' : ''} <span class="small-print">最佳 ${Math.max(...Object.values(st.hits))} 顆</span></summary><div class="row" style="margin:6px 0"><span class="small-print">開獎</span>${balls(st.draw.numbers, { small: true, draw: true })}</div>
       ${repeatBox(st.picks, st.draw.numbers)}
-      ${strategiesByRate(Object.keys(st.hits), rates).map(s => `<div class="pickcard"><div class="row between"><span><span class="sname">${s.name}</span> <span class="tag">${fmtHitPct(rates[s.id])}</span></span><span class="tag ${st.hits[s.id] >= 2 ? 'ok' : ''}">中 ${st.hits[s.id]} 顆</span></div>${balls(st.picks[s.id], { small: true, hit: st.picks[s.id].filter(n => st.draw.numbers.includes(n)) })}</div>`).join('')}</details>`).join('')}`;
+      <div class="small-print kill-overlap-legend">${KILL_OVERLAP_LEGEND_SETTLED}</div>
+      ${strategiesByRate(Object.keys(st.hits), rates).map(s => `<div class="pickcard"><div class="row between"><span><span class="sname">${s.name}</span> <span class="tag">${fmtHitPct(rates[s.id])}</span></span><span class="tag ${st.hits[s.id] >= 2 ? 'ok' : ''}">中 ${st.hits[s.id]} 顆</span></div>${strategyBallsHtml(st.picks[s.id], { small: true, hit: st.picks[s.id].filter(n => st.draw.numbers.includes(n)), kill: killAll })}</div>`).join('')}</details>`;
+      }).join('')}`;
   } else {
     if (!arenaBt) {
       body = `<div class="card"><h2>歷史回測（walk-forward）</h2><div class="small-print">對全部 ${drawChrono.length.toLocaleString()} 期歷史逐期往前走：每一期都只用「該期以前」的資料讓每個策略選 4 碼，再和該期實際開獎比。前 ${A.WARMUP} 期當暖身不計分。</div>

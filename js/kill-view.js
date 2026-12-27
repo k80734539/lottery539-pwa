@@ -1,6 +1,26 @@
 // 殺牌卡片 HTML（純函式，可在 Node 測試）。沒有 KM 報號時不畫「KM 與擂台撞號」列。
 import { killOutcome, killOutcomeText } from './arena.js';
 
+/** 策略選號圖例：綠底＝這顆撞到該期殺牌。 */
+export const KILL_OVERLAP_LEGEND = '綠底＝撞到今日殺牌';
+export const KILL_OVERLAP_LEGEND_SETTLED = '綠底＝撞到該期殺牌；黃底＝有開出';
+
+/**
+ * 擂台策略 4 碼。號碼在 kill（killPicks(...).all）裡就加 kill。
+ * 已開獎且命中時仍加 hit：黃底優先，綠框保留撞到殺牌的記號。
+ */
+export function strategyBallsHtml(nums, { hit = [], kill = [], small = true } = {}) {
+  const hitSet = hit instanceof Set ? hit : new Set(hit);
+  const killSet = kill instanceof Set ? kill : new Set(kill);
+  return `<div class="balls">${nums.map(n => {
+    const cls = ['ball'];
+    if (small) cls.push('small');
+    if (hitSet.has(n)) cls.push('hit');
+    if (killSet.has(n)) cls.push('kill');
+    return `<span class="${cls.join(' ')}">${String(n).padStart(2, '0')}</span>`;
+  }).join('')}</div>`;
+}
+
 export function killBallsHtml(nums, drawNums) {
   if (!nums.length) return '<div class="small-print">沒有</div>';
   if (!drawNums) return `<div class="balls wrap">${nums.map(n => `<span class="ball small">${String(n).padStart(2, '0')}</span>`).join('')}</div>`;

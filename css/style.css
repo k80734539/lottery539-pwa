@@ -38,6 +38,8 @@ label.field{display:block;margin:8px 0;font-size:14px}
 .balls.wrap{flex-wrap:wrap}
 .ball{display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;border-radius:50%;background:var(--ball);color:var(--ball-t);font-weight:700;font-variant-numeric:tabular-nums;font-size:15px;border:2px solid transparent}
 .ball.hit{background:var(--hit);color:var(--hit-t);border-color:#e0a800}
+.ball.kill{background:var(--near);color:var(--near-t);border-color:var(--ok)}
+.ball.hit.kill{background:var(--hit);color:var(--hit-t);border-color:var(--ok)}
 .ball.killed{background:var(--near);color:var(--near-t);border-color:var(--ok)}
 .ball.broke{background:color-mix(in srgb,var(--bad) 22%,var(--card));color:var(--bad);border-color:var(--bad)}
 .ball.near{background:var(--near);color:var(--near-t);border-color:var(--ok)}
@@ -119,6 +121,7 @@ details summary{cursor:pointer;min-height:36px;display:flex;align-items:center}
 .kill-hist-item{padding:10px 0;border-top:1px solid var(--line)}
 .kill-hist-item:first-of-type{border-top:0}
 .kill-hist-item .kill-hist-title{font-weight:700;font-size:14px;margin:0 0 6px}
+.kill-overlap-legend{margin:8px 0 2px}
 .pickcard{border-top:1px solid var(--line);padding:10px 0}
 .pickcard:first-of-type{border-top:0}
 tr.base td{color:var(--muted)}
