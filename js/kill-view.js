@@ -1,0 +1,61 @@
+// 殺牌卡片 HTML（純函式，可在 Node 測試）。沒有 KM 報號時不畫「KM 與擂台撞號」列。
+import { killOutcome, killOutcomeText } from './arena.js';
+
+export function killBallsHtml(nums, drawNums) {
+  if (!nums.length) return '<div class="small-print">沒有</div>';
+  if (!drawNums) return `<div class="balls wrap">${nums.map(n => `<span class="ball small">${String(n).padStart(2, '0')}</span>`).join('')}</div>`;
+  const drawn = new Set(drawNums);
+  return `<div class="balls wrap">${nums.map(n => `<span class="ball small ${drawn.has(n) ? 'broke' : 'killed'}">${String(n).padStart(2, '0')}</span>`).join('')}</div>`;
+}
+
+function drawBallsHtml(nums) {
+  return `<div class="balls">${nums.map(n => `<span class="ball small draw">${String(n).padStart(2, '0')}</span>`).join('')}</div>`;
+}
+
+/** 有 KM 報號才回傳該列；否則空字串。 */
+export function kmKillRowHtml(k, drawNums, { withOutcome = false } = {}) {
+  if (!k?.kmReady) return '';
+  const label = `KM 與擂台撞號（${k.kmOverlap.length} 顆）`;
+  const balls = killBallsHtml(k.kmOverlap, drawNums);
+  const extra = withOutcome && drawNums ? `<div class="small-print">${killOutcomeText(k.kmOverlap, drawNums)}</div>` : '';
+  return `<div class="kill-row"><div class="kill-label">${label}</div>${balls}${extra}</div>`;
+}
+
+export function todayKillHtml(k, drawNums) {
+  const drawn = !!drawNums;
+  const shown = drawn ? drawNums : null;
+  const row = (label, nums) => `<div class="kill-row"><div class="kill-label">${label}</div>${killBallsHtml(nums, shown)}</div>`;
+  return `<div class="card kill-card"><h2 style="margin:0 0 8px">今日殺牌（比較不會開）</h2>
+    <div class="small-print">共 ${k.all.length} 顆</div>
+    ${killBallsHtml(k.all, shown)}
+    ${drawn ? `<div class="alert ${killOutcome(k.all, drawNums).clean ? 'info' : 'warn'}" style="margin-top:8px">${killOutcomeText(k.all, drawNums)}</div>
+    <div class="small-print">綠色＝沒開（殺中），紅色＝開出來（破功）</div>` : ''}
+    ${row(`上期開過（${k.prev.length} 顆）`, k.prev)}
+    ${row(`擂台 0 票（${k.zero.length} 顆）`, k.zero)}
+    ${kmKillRowHtml(k, shown)}</div>`;
+}
+
+function killHistMd(date) {
+  const [, m, day] = date.split('-');
+  return `${+m}/${+day}`;
+}
+
+export function killHistBlockHtml(item, { latest = false } = {}) {
+  const k = item.kill;
+  const drawNums = item.draw;
+  const row = (label, nums) => `<div class="kill-row"><div class="kill-label">${label}</div>${killBallsHtml(nums, drawNums)}<div class="small-print">${killOutcomeText(nums, drawNums)}</div></div>`;
+  const all = item.outcomes.all;
+  const sum = `全部合併 ${all.n} 顆：躲過 ${all.killed.length} 顆・破功 ${all.broke.length} 顆`;
+  const title = latest
+    ? `上一期殺牌（${killHistMd(item.date)} 第 ${item.issue} 期）`
+    : `${killHistMd(item.date)} 第 ${item.issue} 期`;
+  const head = latest
+    ? `<div class="kill-hist-head"><h2>${title}</h2></div>`
+    : `<div class="kill-hist-title">${title}</div>`;
+  return `<div class="kill-hist">${head}
+    <div class="kill-hist-draw"><span class="small-print">開獎</span>${drawBallsHtml(drawNums)}</div>
+    ${row(`上期開過（${k.prev.length} 顆）`, k.prev)}
+    ${row(`擂台 0 票（${k.zero.length} 顆）`, k.zero)}
+    ${kmKillRowHtml(k, drawNums, { withOutcome: true })}
+    <div class="kill-hist-sum">${sum}</div></div>`;
+}
