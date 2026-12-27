@@ -1,7 +1,7 @@
-const VERSION = 'v27';
+const VERSION = 'v28';
 const SHELL = `shell-${VERSION}`;
 const DATA = `data-${VERSION}`;
-const FILES = ['./', 'index.html', 'css/style.css', 'js/app.js', 'js/logic.js', 'js/store.js', 'js/arena.js', 'js/lehe.js', 'js/chart.js', 'js/sync.js', 'js/original.js', 'js/suggest.js', 'js/track.js', 'js/three.js', 'manifest.webmanifest',
+const FILES = ['./', 'index.html', 'css/style.css', 'js/app.js', 'js/logic.js', 'js/store.js', 'js/arena.js', 'js/lehe.js', 'js/chart.js', 'js/sync.js', 'js/original.js', 'js/suggest.js', 'js/track.js', 'js/three.js', 'js/kill-view.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png', 'data/history.json', 'data/results.json', 'data/k3km8000_picks.json', 'data/lehe_picks.json'];
 
 self.addEventListener('install', e => {

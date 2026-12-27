@@ -7,6 +7,7 @@ import * as G from './chart.js';
 import * as Y from './sync.js';
 import * as T from './track.js';
 import * as TH from './three.js';
+import { todayKillHtml, killHistBlockHtml } from './kill-view.js';
 
 const $ = s => document.querySelector(s);
 const view = $('#view');
@@ -290,31 +291,13 @@ function strategiesByRate(ids, rates = null) {
   return A.rankByHitRate(rows).map(r => A.ARENA.find(s => s.id === r.id)).filter(Boolean);
 }
 function kmPickMap() { return (trackData && trackData.picks) || {}; }
-function killBalls(nums, drawNums) {
-  if (!nums.length) return '<div class="small-print">沒有</div>';
-  if (!drawNums) return `<div class="balls wrap">${nums.map(n => `<span class="ball small">${String(n).padStart(2, '0')}</span>`).join('')}</div>`;
-  const drawn = new Set(drawNums);
-  return `<div class="balls wrap">${nums.map(n => `<span class="ball small ${drawn.has(n) ? 'broke' : 'killed'}">${String(n).padStart(2, '0')}</span>`).join('')}</div>`;
-}
 function todayKill(date, picks, drawNums) {
   if (!trackData && !trackLoading) loadTrack();
   const prev = A.prevDrawBefore(date, drawMap);
   const issue = (drawMap.get(date)?.issue) || A.issueOnDate(date, drawMap);
   const km = A.kmPicksOf(issue, kmPickMap());
   const k = A.killPicks(picks, prev?.numbers || [], km);
-  const drawn = !!drawNums;
-  const row = (label, nums, extra = '') => `<div class="kill-row"><div class="kill-label">${label}</div>${extra || killBalls(nums, drawn ? drawNums : null)}</div>`;
-  const kmRow = k.kmReady
-    ? row(`KM 與擂台撞號（${k.kmOverlap.length} 顆）`, k.kmOverlap)
-    : `<div class="kill-row"><div class="kill-label">KM 與擂台撞號</div><div class="small-print">KM 尚未報號</div></div>`;
-  return `<div class="card kill-card"><h2 style="margin:0 0 8px">今日殺牌（比較不會開）</h2>
-    <div class="small-print">共 ${k.all.length} 顆</div>
-    ${killBalls(k.all, drawn ? drawNums : null)}
-    ${drawn ? `<div class="alert ${A.killOutcome(k.all, drawNums).clean ? 'info' : 'warn'}" style="margin-top:8px">${A.killOutcomeText(k.all, drawNums)}</div>
-    <div class="small-print">綠色＝沒開（殺中），紅色＝開出來（破功）</div>` : ''}
-    ${row(`上期開過（${k.prev.length} 顆）`, k.prev)}
-    ${row(`擂台 0 票（${k.zero.length} 顆）`, k.zero)}
-    ${kmRow}</div>`;
+  return todayKillHtml(k, drawNums);
 }
 function todayFocus(picks, drawNums) {
   const f = A.focusCard(picks, drawNums || null);
@@ -768,32 +751,6 @@ function killStatsCard() {
     <div class="tablewrap"><table class="astats-table"><thead><tr><th>規則</th><th>期數</th><th>平均顆數</th><th>沒開率</th><th>全殺中</th></tr></thead><tbody>${body}</tbody></table></div>
     <div class="small-print astats-note">沒開率是這些殺牌號碼裡，開獎沒開出來的比例。全殺中是整期殺的號碼一顆都沒開出來。</div></div>`;
 }
-function killHistMd(date) {
-  const [, m, day] = date.split('-');
-  return `${+m}/${+day}`;
-}
-function killHistBlock(item, { latest = false } = {}) {
-  const k = item.kill;
-  const drawNums = item.draw;
-  const row = (label, nums) => `<div class="kill-row"><div class="kill-label">${label}</div>${killBalls(nums, drawNums)}<div class="small-print">${A.killOutcomeText(nums, drawNums)}</div></div>`;
-  const kmRow = k.kmReady
-    ? row(`KM 與擂台撞號（${k.kmOverlap.length} 顆）`, k.kmOverlap)
-    : `<div class="kill-row"><div class="kill-label">KM 與擂台撞號</div><div class="small-print">KM 尚未報號</div></div>`;
-  const all = item.outcomes.all;
-  const sum = `全部合併 ${all.n} 顆：躲過 ${all.killed.length} 顆・破功 ${all.broke.length} 顆`;
-  const title = latest
-    ? `上一期殺牌（${killHistMd(item.date)} 第 ${item.issue} 期）`
-    : `${killHistMd(item.date)} 第 ${item.issue} 期`;
-  const head = latest
-    ? `<div class="kill-hist-head"><h2>${title}</h2></div>`
-    : `<div class="kill-hist-title">${title}</div>`;
-  return `<div class="kill-hist">${head}
-    <div class="kill-hist-draw"><span class="small-print">開獎</span>${balls(drawNums, { small: true, draw: true })}</div>
-    ${row(`上期開過（${k.prev.length} 顆）`, k.prev)}
-    ${row(`擂台 0 票（${k.zero.length} 顆）`, k.zero)}
-    ${kmRow}
-    <div class="kill-hist-sum">${sum}</div></div>`;
-}
 function killHistoryCard() {
   if (!trackData && !trackLoading) loadTrack();
   const src = serverArena.length ? serverArena : S.state.arena.entries.filter(x => x.source === 'server');
@@ -802,9 +759,9 @@ function killHistoryCard() {
   const latest = hist[0];
   const older = hist.slice(1);
   const more = older.length
-    ? `<details class="kill-hist-more"><summary>看更早的殺牌紀錄（共 ${older.length} 期）</summary>${older.map(item => `<div class="kill-hist-item">${killHistBlock(item)}</div>`).join('')}</details>`
+    ? `<details class="kill-hist-more"><summary>看更早的殺牌紀錄（共 ${older.length} 期）</summary>${older.map(item => `<div class="kill-hist-item">${killHistBlockHtml(item)}</div>`).join('')}</details>`
     : '';
-  return `<div class="card kill-card">${killHistBlock(latest, { latest: true })}${more}</div>`;
+  return `<div class="card kill-card">${killHistBlockHtml(latest, { latest: true })}${more}</div>`;
 }
 function renderArenaStats() {
   const { settled } = arenaSettled();
