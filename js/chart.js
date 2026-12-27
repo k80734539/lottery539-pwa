@@ -1,5 +1,5 @@
 // 輕量 SVG 折線圖（無外部套件）。series: [{id, name, color, values:[number]}]，x 為索引。
-export const COLORS = ['#e6194b', '#3cb44b', '#4363d8', '#f58231', '#911eb4', '#42d4f4', '#f032e6', '#9a6324', '#469990', '#808000', '#000075', '#a9a9a9', '#800000', '#aaa000', '#ff7f7f', '#2f4f4f', '#ff8c00', '#1e90ff', '#8b008b', '#556b2f'];
+export const COLORS = ['#e6194b', '#3cb44b', '#4363d8', '#f58231', '#911eb4', '#42d4f4', '#f032e6', '#9a6324', '#469990', '#808000', '#000075', '#a9a9a9', '#800000', '#aaa000', '#ff7f7f', '#2f4f4f', '#ff8c00', '#1e90ff', '#8b008b', '#556b2f', '#00a8a8', '#c71585'];
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const fmt = (v, d) => (Math.abs(v) >= 1000 ? Math.round(v).toLocaleString() : v.toFixed(d));
 export function lineChart({ series, labels = [], baseline = null, baselineLabel = '', height = 220, digits = 2, zeroLine = false }) {

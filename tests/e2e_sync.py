@@ -39,7 +39,7 @@ with sync_playwright() as p:
     check(w <= 393, f'圖表寬度符合手機 {w}')
     a.screenshot(path='/tmp/c1_live.png', full_page=True)
     a.click('[data-aseg=bt]'); a.click('[data-act=abt]'); a.wait_for_selector('text=歷史回測結果', timeout=60000)
-    check(a.locator('#view svg polyline').count() == 20, '回測走勢 20 條線（含你的策略 8 條）')
+    check(a.locator('#view svg polyline').count() == 22, '回測走勢 22 條線（含你的策略 8 條與 2 個投票衍生策略）')
     a.click('[data-tab=astats]'); a.wait_for_timeout(300)
     t = a.inner_text('#view')
     check('擂台戰績' in t and '每個策略中了幾顆' in t and '各中幾顆的天數' in t and '模擬損益' in t, '戰績頁統計與模擬損益圖')

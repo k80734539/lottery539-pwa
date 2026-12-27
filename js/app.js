@@ -133,8 +133,13 @@ async function mergeServerArena() {
       const same = A.ARENA_IDS.every(id => (le.picks?.[id] || []).join() === (se.picks[id] || []).join());
       const sameBase = A.BASE_IDS.every(id => (le.picks?.[id] || []).join() === se.picks[id].join());
       if (!same && (!A.entryCounts(le) || Date.parse(se.lockedAt) < Date.parse(le.lockedAt))) { S.state.arena.entries[i] = entry; changed = true; }
-      // 伺服器替同一筆紀錄補上了「你的策略」：本機還沒有就一起採用
-      else if (sameBase && A.origCounts(se) && !A.origCounts(le)) { S.state.arena.entries[i] = { ...le, picks: { ...le.picks, ...se.picks }, origLockedAt: se.origLockedAt, origFp: se.origFp, origHistCount: se.origHistCount }; changed = true; }
+      // 伺服器替同一筆紀錄補上了「你的策略」或兩個衍生策略：本機還沒有就一起採用
+      else if (sameBase) {
+        let next = le;
+        if (A.origCounts(se) && !A.origCounts(le)) next = { ...next, picks: { ...next.picks, ...se.picks }, origLockedAt: se.origLockedAt, origFp: se.origFp, origHistCount: se.origHistCount };
+        if (A.extraCounts(se) && !A.extraCounts(next)) next = { ...next, picks: { ...next.picks, ...Object.fromEntries(A.EXTRA_IDS.map(id => [id, se.picks[id]])) } };
+        if (next !== le) { S.state.arena.entries[i] = next; changed = true; }
+      }
     }
     if (changed) S.save();
   } catch {}
@@ -603,6 +608,9 @@ async function ensureArena() {
       const e = S.state.arena.entries.find(x => x.drawDate === date);
       if (e && await A.appendOriginal(e, drawChrono)) S.save(); // 舊版建立的紀錄：20:30 前補上「你的策略」
     }
+    let extraChanged = false;
+    for (const e of S.state.arena.entries) if (await A.appendExtra(e, drawChrono)) extraChanged = true;
+    if (extraChanged) S.save();
   } finally { arenaBusy = false; }
 }
 function arenaSettled() { return A.settleEntries(S.state.arena.entries, drawMap); }
@@ -718,7 +726,7 @@ function onArenaClick(e) {
   const t = e.target.closest('[data-act]'); if (!t) return;
   if (t.dataset.act === 'chart-live' || t.dataset.act === 'chart-bt') { G.toggle(t.dataset.act === 'chart-live' ? hiddenLive : hiddenBt, t.dataset.id, A.ARENA_IDS); const y = window.scrollY; render(); window.scrollTo(0, y); return; }
   if (t.dataset.act === 'abt') {
-    t.disabled = true; t.textContent = '計算中…（20 個策略，約 10–20 秒）';
+    t.disabled = true; t.textContent = '計算中…（22 個策略，約 10–20 秒）';
     setTimeout(() => { arenaBt = A.backtestArena(drawChrono); render(); }, 30);
   } else if (t.dataset.act === 'acopy') {
     const en = S.state.arena.entries.find(x => x.drawDate === L.nextDrawDate());

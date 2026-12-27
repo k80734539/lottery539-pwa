@@ -8,7 +8,9 @@ const map = L.buildDrawMap(rd('history.json').draws, rd('results.json').draws, {
 const chrono = L.drawsChrono(map);
 const nums = chrono.map(d => d.numbers);
 assert.ok(chrono.length >= 1352);
-assert.equal(A.ARENA.length, 20); assert.equal(A.BASE_IDS.length, 12); assert.equal(A.ORIG_IDS.length, 8);
+assert.equal(A.ARENA.length, 22); assert.equal(A.BASE_IDS.length, 12); assert.equal(A.ORIG_IDS.length, 8); assert.equal(A.EXTRA_IDS.length, 2);
+assert.equal(A.nameOf('dropprev'), '扣上期擂台高票');
+assert.equal(A.nameOf('coldnear'), '超冷2＋鄰號高票2');
 
 // 理論分布
 assert.ok(Math.abs(A.P4.reduce((a, b) => a + b) - 1) < 1e-12);
@@ -172,7 +174,7 @@ console.log('original strategies ok');
 {
   const entries = rd('arena_picks.json').entries;
   const e24 = entries.find(x => x.drawDate === '2026-11-24');
-  assert.ok(e24 && Object.keys(e24.picks).length === 20);
+  assert.ok(e24 && Object.keys(e24.picks).length === 22);
   const draw24 = [15, 19, 23, 24, 39];
   const box24 = A.repeatHighlights(e24.picks, draw24);
   assert.equal(box24.length, 8);
@@ -439,4 +441,79 @@ console.log('arena stats ok');
 }
 console.log('kill numbers ok');
 console.log('kill history ok');
+
+// ---------- 扣上期擂台高票、超冷2＋鄰號高票2 ----------
+{
+  const i = 800, past = nums.slice(0, i), date = chrono[i].date;
+  const p = A.pickAll(past, date);
+  const votes = A.baseVoteCounts(p);
+  const prev = past[past.length - 1];
+  const prevSet = new Set(prev);
+  assert.ok(A.validNumbers4(p.dropprev) && A.validNumbers4(p.coldnear));
+  assert.ok(p.dropprev.every(n => !prevSet.has(n)), '扣上期：不含上期號碼');
+  const dropExpect = Array.from({ length: 39 }, (_, k) => k + 1).filter(n => !prevSet.has(n))
+    .sort((a, b) => votes[b] - votes[a] || a - b).slice(0, 4).sort((a, b) => a - b);
+  assert.deepEqual(p.dropprev, dropExpect, '扣上期：排除上期後取投票前 4（同分取小號）');
+
+  const omit = n => { for (let k = past.length - 1, s = 0; k >= 0; k--, s++) if (past[k].includes(n)) return s; return past.length; };
+  const cold = Array.from({ length: 39 }, (_, k) => k + 1).filter(n => !prevSet.has(n))
+    .sort((a, b) => omit(b) - omit(a) || a - b).slice(0, 2);
+  const neigh = new Set();
+  for (const x of prev) for (const y of [x - 1, x + 1]) if (y >= 1 && y <= 39 && !prevSet.has(y) && !cold.includes(y)) neigh.add(y);
+  let near = [...neigh].sort((a, b) => votes[b] - votes[a] || a - b).slice(0, 2);
+  if (near.length < 2) {
+    const fill = Array.from({ length: 39 }, (_, k) => k + 1).filter(n => !prevSet.has(n) && !cold.includes(n) && !near.includes(n))
+      .sort((a, b) => votes[b] - votes[a] || a - b);
+    near = near.concat(fill.slice(0, 2 - near.length));
+  }
+  assert.deepEqual(p.coldnear, [...cold, ...near].sort((a, b) => a - b), '超冷2＋鄰號高票2');
+  assert.deepEqual(A.pickExtra(past, p), { dropprev: p.dropprev, coldnear: p.coldnear });
+  assert.deepEqual(A.pickAll(past, date), p, '衍生策略可重現');
+}
+{ // 同分取小號；鄰號不足 2 個時用其餘非上期號碼依票數補滿
+  const votesPicks = Object.fromEntries(A.BASE_IDS.map(id => [id, [10, 11, 12, 13]]));
+  votesPicks.random = [10, 20, 21, 22];
+  votesPicks.hotcold = [10, 11, 23, 24];
+  const past = [[1, 2, 3, 4, 5]];
+  const extra = A.pickExtra(past, votesPicks);
+  assert.deepEqual(extra.dropprev, [10, 11, 12, 13], '高票且同分時取較小的號碼');
+  assert.ok(!extra.dropprev.some(n => [1, 2, 3, 4, 5].includes(n)));
+  // 上期 1–5：冷號為 6、7（遺漏相同取小號）；鄰號 6 已被冷號占用，候選不足 2，改以票數補 10、11
+  assert.deepEqual(extra.coldnear, [6, 7, 10, 11]);
+}
+{ // 衍生策略不計入重複號／殺牌票數
+  const picks = { a: [1, 2, 3, 4], b: [1, 5, 6, 7], dropprev: [1, 8, 9, 10], coldnear: [1, 11, 12, 13] };
+  assert.equal(A.pickCounts(picks)[1], 2);
+  assert.deepEqual(A.repeatsOf(picks, null, 2), [{ n: 1, count: 2 }]);
+}
+{ // 回補不改原本選號、鎖定時間與指紋；舊紀錄沒有衍生策略仍可結算
+  const entries = rd('arena_picks.json').entries;
+  const e = entries.find(x => x.drawDate === '2026-11-24');
+  assert.ok(e && A.extraCounts(e));
+  const past = chrono.filter(d => d.date < e.drawDate).map(d => d.numbers);
+  assert.deepEqual(e.picks.dropprev, A.pickExtra(past, e.picks).dropprev);
+  assert.deepEqual(e.picks.coldnear, A.pickExtra(past, e.picks).coldnear);
+  const lockedAt = e.lockedAt, fp = e.fp;
+  const base = Object.fromEntries(A.BASE_IDS.map(id => [id, e.picks[id]]));
+  const orig = Object.fromEntries(A.ORIG_IDS.map(id => [id, e.picks[id]]));
+  const clone = { drawDate: e.drawDate, lockedAt, fp, picks: { ...base, ...orig } };
+  assert.equal(await A.appendExtra(clone, chrono), true);
+  assert.equal(clone.lockedAt, lockedAt); assert.equal(clone.fp, fp);
+  for (const id of [...A.BASE_IDS, ...A.ORIG_IDS]) assert.deepEqual(clone.picks[id], e.picks[id]);
+  assert.deepEqual(clone.picks.dropprev, e.picks.dropprev);
+  assert.equal(await A.appendExtra(clone, chrono), false, '已補過不再補');
+  const old = { drawDate: '2026-10-20', lockedAt: '2026-10-20T01:00:00Z', picks: base };
+  assert.deepEqual(A.countedIds(old), A.BASE_IDS);
+  const withOrig = { ...old, picks: { ...base, ...orig } };
+  assert.deepEqual(A.countedIds(withOrig), [...A.BASE_IDS, ...A.ORIG_IDS]);
+  const withExtra = { ...withOrig, picks: { ...withOrig.picks, dropprev: e.picks.dropprev, coldnear: e.picks.coldnear } };
+  assert.deepEqual(A.countedIds(withExtra), A.ARENA_IDS);
+}
+{ // 無未來資料洩漏
+  const i = 700, base = A.pickAll(nums.slice(0, i), chrono[i].date);
+  const tampered = nums.map((d, k) => (k >= i ? [1, 2, 3, 4, 5] : d));
+  assert.deepEqual(A.pickExtra(tampered.slice(0, i), base).dropprev, base.dropprev);
+  assert.deepEqual(A.pickAll(tampered.slice(0, i), chrono[i].date).coldnear, base.coldnear);
+}
+console.log('extra strategies ok');
 
