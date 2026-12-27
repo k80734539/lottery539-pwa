@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as L from '../js/logic.js';
 import * as A from '../js/arena.js';
-import { todayKillHtml, killHistBlockHtml, kmKillRowHtml } from '../js/kill-view.js';
+import { todayKillHtml, killHistBlockHtml, kmKillRowHtml, strategyBallsHtml, KILL_OVERLAP_LEGEND } from '../js/kill-view.js';
 
 const rd = f => JSON.parse(fs.readFileSync(new URL('../data/' + f, import.meta.url)));
 const map = L.buildDrawMap(rd('history.json').draws, rd('results.json').draws, {});
@@ -58,9 +58,71 @@ const prev = [4, 14, 15, 16, 17];
 {
   const src = fs.readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
   assert.equal(src.includes('KM 尚未報號'), false);
+  assert.ok(src.includes('strategyBallsHtml'));
+  assert.ok(src.includes('KILL_OVERLAP_LEGEND'));
   const sw = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.ok(sw.includes("const VERSION = 'v29'"));
+  assert.ok(sw.includes("const VERSION = 'v30'"));
   assert.ok(sw.includes('js/kill-view.js'));
+}
+
+{
+  const k = A.killPicks(picks, prev, [1, 2, 10, 20, 21]);
+  const html = strategyBallsHtml([1, 2, 3, 4], { kill: k.all });
+  assert.ok(k.all.includes(1) && k.all.includes(4));
+  assert.ok(html.includes('class="ball small kill">01</span>'));
+  assert.ok(html.includes('class="ball small kill">04</span>'));
+  assert.equal(html.includes('class="ball small kill">02</span>'), false);
+  assert.equal(html.includes('class="ball small kill">03</span>'), false);
+  assert.ok(html.includes('class="ball small">02</span>'));
+  assert.ok(html.includes('class="ball small">03</span>'));
+  assert.equal(KILL_OVERLAP_LEGEND, '綠底＝撞到今日殺牌');
+}
+
+{
+  const html = strategyBallsHtml([1, 4, 18, 22], { hit: [4, 22], kill: [1, 4, 18] });
+  assert.ok(html.includes('class="ball small kill">01</span>'));
+  assert.ok(html.includes('class="ball small hit kill">04</span>'));
+  assert.ok(html.includes('class="ball small kill">18</span>'));
+  assert.ok(html.includes('class="ball small hit">22</span>'));
+  assert.equal(html.includes('class="ball small hit kill">22</span>'), false);
+}
+
+{
+  const css = fs.readFileSync(new URL('../css/style.css', import.meta.url), 'utf8');
+  assert.ok(css.includes('.ball.kill{'));
+  assert.ok(css.includes('.ball.hit.kill{'));
+}
+
+{
+  const entries = rd('arena_picks.json').entries;
+  const e = entries.find(x => x.drawDate === '2026-12-26') || entries[0];
+  const prevDraw = A.prevDrawBefore(e.drawDate, map);
+  const issue = (map.get(e.drawDate)?.issue) || A.issueOnDate(e.drawDate, map);
+  const km = A.kmPicksOf(issue, rd('k3km8000_picks.json').picks);
+  const k = A.killPicks(e.picks, prevDraw?.numbers || [], km);
+  const drawNums = map.get(e.drawDate)?.numbers || [];
+  let overlap = 0, hitAndKill = 0;
+  for (const nums of Object.values(e.picks)) {
+    const html = strategyBallsHtml(nums, { hit: nums.filter(n => drawNums.includes(n)), kill: k.all });
+    for (const n of nums) {
+      const label = String(n).padStart(2, '0');
+      const onKill = k.all.includes(n);
+      const hit = drawNums.includes(n);
+      if (onKill) overlap++;
+      if (onKill && hit) {
+        hitAndKill++;
+        assert.ok(html.includes(`class="ball small hit kill">${label}</span>`), `${e.drawDate} ${label} 應同時標 hit 與 kill`);
+      } else if (onKill) {
+        assert.ok(html.includes(`class="ball small kill">${label}</span>`), `${e.drawDate} ${label} 應標 kill`);
+      } else if (hit) {
+        assert.ok(html.includes(`class="ball small hit">${label}</span>`), `${e.drawDate} ${label} 應只標 hit`);
+      } else {
+        assert.ok(html.includes(`class="ball small">${label}</span>`), `${e.drawDate} ${label} 不應加 kill/hit`);
+      }
+    }
+  }
+  assert.ok(overlap > 0, '真實擂台選號應有撞到殺牌的號碼');
+  if (drawNums.length) assert.ok(hitAndKill >= 0);
 }
 
 console.log('kill view ok');
