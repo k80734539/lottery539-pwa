@@ -20,11 +20,18 @@ export const ARENA = [
   { id: 'weighted', name: '加權隨機', kind: 'new', desc: '依近 100 期出現次數加權的隨機抽 4 碼' },
   { id: 'ensemble', name: '多策略投票', kind: 'new', desc: '其他非隨機策略各投票，得票最高的 4 碼' },
 ];
-/** 原本 12 個策略（舊紀錄都有這些；指紋、多策略投票只用它們） */
+/** 原本 12 個策略（舊紀錄都有這些；指紋、多策略投票、新投票策略的票源只用它們） */
 export const BASE_IDS = ARENA.map(s => s.id);
 // 「你的策略」：原版 Python 專案的 8 個每日策略（kind 'original'，名稱加「（原版）」避免與擂台同名策略混淆）
 for (const o of ORIGINAL) ARENA.push({ id: o.id, name: `${o.py}（原版）`, py: o.py, kind: 'original', desc: o.desc });
 export const ORIG_IDS = ORIGINAL.map(o => o.id);
+/** 由原本 12 策略投票衍生的 2 個策略（不計入重複號／殺牌票數，以免改寫歷史殺牌） */
+export const EXTRA = [
+  { id: 'dropprev', name: '扣上期擂台高票', kind: 'new', desc: '原本 12 個策略投票後，去掉上一期開過的號碼，取得票最高的 4 碼' },
+  { id: 'coldnear', name: '超冷2＋鄰號高票2', kind: 'new', desc: '先取最久沒開的 2 碼（不含上期），再從上期鄰號裡取擂台得票最高的 2 碼' },
+];
+for (const s of EXTRA) ARENA.push(s);
+export const EXTRA_IDS = EXTRA.map(s => s.id);
 export const ARENA_IDS = ARENA.map(s => s.id);
 export const nameOf = id => ARENA.find(s => s.id === id)?.name ?? id;
 
@@ -159,7 +166,48 @@ export function pickAll(past, date) {
     out.ensemble = sortNum(topK(votes, 4, R('ensemble')));
   }
   Object.assign(out, pickOriginal(past, date));
+  Object.assign(out, pickExtra(past, out));
   return out;
+}
+/** 原本 12 個策略各投 1 票（同一策略重複號碼只算一次）。 */
+export function baseVoteCounts(picks = {}) {
+  const votes = new Array(40).fill(0);
+  for (const id of BASE_IDS) {
+    const nums = picks?.[id];
+    if (!Array.isArray(nums)) continue;
+    for (const n of new Set(nums)) {
+      const k = +n;
+      if (Number.isInteger(k) && k >= 1 && k <= 39) votes[k]++;
+    }
+  }
+  return votes;
+}
+const rankScoreThenSmall = (cands, score) => cands.slice().sort((a, b) => score[b] - score[a] || a - b);
+/** 兩個衍生策略：只用該期以前的開獎，以及原本 12 策略的鎖定／當期選號。 */
+export function pickExtra(past, picks) {
+  const votes = baseVoteCounts(picks);
+  const prev = past.length ? past[past.length - 1] : [];
+  const prevSet = new Set(prev);
+  const dropPool = ALL.filter(n => !prevSet.has(n));
+  const dropprev = sortNum(rankScoreThenSmall(dropPool, votes).slice(0, 4));
+
+  const omit = omissionOf(past);
+  const cold = rankScoreThenSmall(ALL.filter(n => !prevSet.has(n)), omit).slice(0, 2);
+  const coldSet = new Set(cold);
+  const neigh = [];
+  const seen = new Set();
+  for (const x of prev) {
+    for (const y of [x - 1, x + 1]) {
+      if (y >= 1 && y <= 39 && !prevSet.has(y) && !coldSet.has(y) && !seen.has(y)) { seen.add(y); neigh.push(y); }
+    }
+  }
+  const near = rankScoreThenSmall(neigh, votes).slice(0, 2);
+  const chosen = [...cold, ...near];
+  if (near.length < 2) {
+    const fill = ALL.filter(n => !prevSet.has(n) && !chosen.includes(n));
+    chosen.push(...rankScoreThenSmall(fill, votes).slice(0, 2 - near.length));
+  }
+  return { dropprev, coldnear: sortNum(chosen) };
 }
 /** 只算「你的策略」8 碼組（同樣的種子方式）；沒有歷史資料時退回種子隨機 4 碼 */
 export function pickOriginal(past, date) {
@@ -178,11 +226,11 @@ export const VAR4 = P4.reduce((a, p, k) => a + p * (k - MEAN4) ** 2, 0);
 
 export function hits(pick, draw) { const s = new Set(draw); return pick.filter(n => s.has(n)).length; }
 
-/** 該期各號碼被幾個策略選到（同一策略重複出現只算一次）。 */
+/** 該期各號碼被幾個策略選到（同一策略重複出現只算一次）。衍生策略不計票，歷史重複號與殺牌維持原樣。 */
 export function pickCounts(picks = {}) {
   const c = Object.create(null);
-  for (const nums of Object.values(picks)) {
-    if (!Array.isArray(nums)) continue;
+  for (const [id, nums] of Object.entries(picks)) {
+    if (EXTRA_IDS.includes(id) || !Array.isArray(nums)) continue;
     for (const n of new Set(nums)) {
       const k = +n;
       if (!Number.isInteger(k)) continue;
@@ -318,8 +366,24 @@ export function origCounts(e) {
   const at = e.origLockedAt ?? e.lockedAt;
   return !isNaN(Date.parse(at)) && new Date(at) < cutoffInstant(e.drawDate);
 }
+/** 這筆紀錄「衍生策略」是否有效：2 組都是合法 4 碼 */
+export function extraCounts(e) {
+  return !!e?.picks && EXTRA_IDS.every(id => validNumbers4(e.picks[id]));
+}
 /** 這筆紀錄會計分的策略 id */
-export function countedIds(e) { return entryCounts(e) ? (origCounts(e) ? ARENA_IDS : BASE_IDS) : []; }
+export function countedIds(e) {
+  if (!entryCounts(e)) return [];
+  const ids = origCounts(e) ? [...BASE_IDS, ...ORIG_IDS] : [...BASE_IDS];
+  if (extraCounts(e)) ids.push(...EXTRA_IDS);
+  return ids;
+}
+/** 舊紀錄補上兩個衍生策略：不改原本選號、鎖定時間與指紋。票數用該筆已鎖定的原本 12 策略。 */
+export async function appendExtra(entry, chrono) {
+  if (!entry?.picks || extraCounts(entry) || !BASE_IDS.every(id => validNumbers4(entry.picks[id]))) return false;
+  const past = (chrono || []).filter(d => d.date < entry.drawDate);
+  Object.assign(entry.picks, pickExtra(past.map(d => d.numbers), entry.picks));
+  return extraCounts(entry);
+}
 /** 舊紀錄（只有 12 個策略）在開獎日 20:30 前補上「你的策略」：不改動原本的選號與指紋，另存補上時間與指紋。 */
 export async function appendOriginal(entry, chrono, now = new Date()) {
   if (!entryCounts(entry) || ORIG_IDS.some(id => entry.picks[id]) || !(now < cutoffInstant(entry.drawDate))) return false;
@@ -370,6 +434,7 @@ export function settleEntries(entries, drawMap) {
   }
   settled.sort((a, b) => (a.date < b.date ? 1 : -1));
   for (const id of ORIG_IDS) if (!dist[id].some(Boolean)) delete dist[id]; // 還沒有已開獎紀錄的「你的策略」不列入檢定
+  for (const id of EXTRA_IDS) if (!dist[id].some(Boolean)) delete dist[id];
   return { dist, settled };
 }
 

@@ -59,7 +59,7 @@ const prev = [4, 14, 15, 16, 17];
   const src = fs.readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
   assert.equal(src.includes('KM 尚未報號'), false);
   const sw = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.ok(sw.includes("const VERSION = 'v28'"));
+  assert.ok(sw.includes("const VERSION = 'v29'"));
   assert.ok(sw.includes('js/kill-view.js'));
 }
 
