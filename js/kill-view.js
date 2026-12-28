@@ -5,6 +5,28 @@ import { killOutcome, killOutcomeText } from './arena.js';
 export const KILL_OVERLAP_LEGEND = '綠底＝撞到今日殺牌';
 export const KILL_OVERLAP_LEGEND_SETTLED = '綠底＝撞到該期殺牌；黃底＝有開出';
 
+export function killLegendHtml(settled = false) {
+  return `<div class="small-print kill-overlap-legend">${settled ? KILL_OVERLAP_LEGEND_SETTLED : KILL_OVERLAP_LEGEND}</div>`;
+}
+
+/**
+ * 號碼球 class。開獎結果球（draw）不加 hit／kill。
+ * 撞到殺牌加 kill；已開獎且命中時仍加 hit：黃底優先，綠框保留撞到殺牌的記號。
+ */
+export function ballClassName({ hit = false, kill = false, near = false, small = false, big = false, draw = false } = {}) {
+  const cls = ['ball'];
+  if (big) cls.push('big');
+  if (small) cls.push('small');
+  if (draw) {
+    cls.push('draw');
+    return cls.join(' ');
+  }
+  if (hit) cls.push('hit');
+  else if (near) cls.push('near');
+  if (kill) cls.push('kill');
+  return cls.join(' ');
+}
+
 /**
  * 擂台策略 4 碼。號碼在 kill（killPicks(...).all）裡就加 kill。
  * 已開獎且命中時仍加 hit：黃底優先，綠框保留撞到殺牌的記號。
@@ -13,11 +35,8 @@ export function strategyBallsHtml(nums, { hit = [], kill = [], small = true } = 
   const hitSet = hit instanceof Set ? hit : new Set(hit);
   const killSet = kill instanceof Set ? kill : new Set(kill);
   return `<div class="balls">${nums.map(n => {
-    const cls = ['ball'];
-    if (small) cls.push('small');
-    if (hitSet.has(n)) cls.push('hit');
-    if (killSet.has(n)) cls.push('kill');
-    return `<span class="${cls.join(' ')}">${String(n).padStart(2, '0')}</span>`;
+    const cls = ballClassName({ small, hit: hitSet.has(n), kill: killSet.has(n) });
+    return `<span class="${cls}">${String(n).padStart(2, '0')}</span>`;
   }).join('')}</div>`;
 }
 
