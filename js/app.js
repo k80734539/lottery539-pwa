@@ -7,7 +7,7 @@ import * as G from './chart.js';
 import * as Y from './sync.js';
 import * as T from './track.js';
 import * as TH from './three.js';
-import { todayKillHtml, killHistBlockHtml, strategyBallsHtml, KILL_OVERLAP_LEGEND, KILL_OVERLAP_LEGEND_SETTLED } from './kill-view.js';
+import { todayKillHtml, killHistBlockHtml, strategyBallsHtml, ballClassName, killLegendHtml, KILL_OVERLAP_LEGEND, KILL_OVERLAP_LEGEND_SETTLED } from './kill-view.js';
 
 const $ = s => document.querySelector(s);
 const view = $('#view');
@@ -178,13 +178,14 @@ function toggleThreeBought(date, strategy) {
 }
 function threeRows(e) {
   const draw = drawMap.get(e.drawDate);
+  const kill = killAllOf(e.drawDate);
   return e.sets.map(s => {
     const r = draw ? TH.settleThree(s, draw.numbers) : null;
     const bought = threeBought(e.drawDate, s.strategy);
     return `<div class="setrow">
       <div class="row between"><span class="tag">🤖 ${TH.THREE_STRATEGIES[s.strategy]}</span>
         ${r ? `<span class="tag ${r.triple ? 'ok' : ''}">中 ${r.matches} 顆${r.triple ? ' 🎉三合！' + (bought ? ' ・' + L.money(TH.THREE_PRIZE) : '') : ''}</span>` : `<span class="small-print">${bought ? '有買' : '沒買'}</span>`}</div>
-      <div class="row between" style="margin-top:6px">${balls(s.numbers, { hit: r?.hitNumbers })}
+      <div class="row between" style="margin-top:6px">${balls(s.numbers, { hit: r?.hitNumbers, kill })}
         <button class="small" data-act="threebuy" data-d="${e.drawDate}" data-s="${s.strategy}">${bought ? '✅ 有買' : '⬜ 沒買'}</button></div>
       ${r ? `<div class="small-print" style="margin-top:4px">${bought ? '有買' + (r.triple ? '' : '・沒中獎') : '沒買（不計花費）'}</div>` : ''}</div>`;
   }).join('');
@@ -197,12 +198,14 @@ function threeCard() {
     <div class="small-print">每天自動選 3 組、每組 3 顆，預設沒買（不計花費）。3 顆全中就是三合。</div>`;
   if (cur) {
     html += `<div class="muted" style="margin-top:6px">${fmtDate(date)}</div>` + threeRows(cur)
+      + killLegendFor(date, !!drawMap.get(date))
       + `<div class="small-print">伺服器鎖定於 ${new Date(cur.lockedAt).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false })}（台灣時間）・指紋 <code>${cur.fp || '-'}</code>。真的有買，按該組的「沒買」改成「有買」。</div>`;
   } else html += `<p class="muted">${fmtDate(date)} 的三顆選號還沒產生，當晚開獎後會自動選好。</p>`;
   if (past) {
     const d = drawMap.get(past.drawDate);
     html += `<hr><div class="row between"><b>上一期 ${fmtDate(past.drawDate)} 結果</b></div>
-      <div class="row" style="margin:6px 0"><span class="small-print">開獎${d.issue ? ' 第' + d.issue + '期' : ''}</span>${balls(d.numbers, { small: true, draw: true })}</div>` + threeRows(past);
+      <div class="row" style="margin:6px 0"><span class="small-print">開獎${d.issue ? ' 第' + d.issue + '期' : ''}</span>${balls(d.numbers, { small: true, draw: true })}</div>` + threeRows(past)
+      + killLegendFor(past.drawDate, true);
   }
   return html + '</div>';
 }
@@ -216,7 +219,7 @@ function threeRecordsHtml() {
     if (d) { spent += bs.length * TH.THREE_PRICE; won += bs.filter(s => TH.settleThree(s, d.numbers).triple).length * TH.THREE_PRIZE; }
     return `<div class="card"><div class="row between"><b>${fmtDate(e.drawDate)}</b>${d ? '<span class="tag ok">已對獎</span>' : '<span class="tag warn">已鎖定・等開獎</span>'}</div>
       ${d ? `<div class="row" style="margin:6px 0"><span class="small-print">開獎${d.issue ? ' 第' + d.issue + '期' : ''}</span>${balls(d.numbers, { small: true, draw: true })}</div>` : ''}
-      ${threeRows(e)}</div>`;
+      ${threeRows(e)}${killLegendFor(e.drawDate, !!d)}</div>`;
   }).join('');
   return `<h2 style="margin:18px 4px 8px">🎯 三顆選號紀錄</h2>
   <div class="card"><div class="tiles"><div class="tile">三顆・有買花費（已開獎）<b>${L.money(spent)}</b></div><div class="tile">三顆・獎金<b>${L.money(won)}</b></div></div>
@@ -276,9 +279,18 @@ function toast(msg) {
 function fmtDate(d) { const [y, m, day] = d.split('-'); return `${+m}/${+day}（週${L.WEEKDAYS[L.dow(d)]}）`; }
 function balls(nums, opts = {}) {
   const hit = new Set(opts.hit || []), near = new Set(opts.near || []);
+  const kill = opts.draw ? new Set() : new Set(opts.kill || []);
   return `<div class="balls">${nums.map(n => {
     const mark = T.ballMark(n, hit, near); // hit 優先於 near
-    return `<span class="ball${opts.big ? ' big' : ''}${opts.small ? ' small' : ''}${opts.draw ? ' draw' : ''}${mark ? ' ' + mark : ''}">${String(n).padStart(2, '0')}</span>`;
+    const cls = ballClassName({
+      hit: mark === 'hit',
+      near: mark === 'near',
+      kill: kill.has(n),
+      small: !!opts.small,
+      big: !!opts.big,
+      draw: !!opts.draw,
+    });
+    return `<span class="${cls}">${String(n).padStart(2, '0')}</span>`;
   }).join('')}</div>`;
 }
 function fmtHitPct(row) {
@@ -302,6 +314,20 @@ function killOf(date, picks) {
   const issue = (drawMap.get(date)?.issue) || A.issueOnDate(date, drawMap);
   const km = A.kmPicksOf(issue, kmPickMap());
   return A.killPicks(picks, prev?.numbers || [], km);
+}
+function arenaEntriesForKill() {
+  const local = S.state.arena?.entries || [];
+  const seen = new Set(local.map(e => e.drawDate));
+  return [...local, ...serverArena.filter(e => e && !seen.has(e.drawDate))];
+}
+function killAllOf(date) {
+  if (!date) return [];
+  if (!trackData && !trackLoading) loadTrack();
+  try { return A.killAllOnDate(date, arenaEntriesForKill(), drawMap, kmPickMap()); }
+  catch { return []; }
+}
+function killLegendFor(date, settled) {
+  return killAllOf(date).length ? killLegendHtml(!!settled) : '';
 }
 function todayKill(date, picks, drawNums) {
   return todayKillHtml(killOf(date, picks), drawNums);
@@ -395,6 +421,7 @@ function renderToday() {
   const batch = batchOf(date);
   const st = batch ? L.batchStatus(batch, drawMap) : 'none';
   const locked = !!batch?.lockedAt;
+  const kill = killAllOf(date);
   let body = '';
   if (!batch || batch.sets.length === 0) {
     body = `<p class="muted">還沒有選號。按下面的按鈕一次產生 3 組（純隨機／冷熱混合／覆蓋最大化各 1 組，順序打亂），也可以自己輸入。</p>
@@ -403,7 +430,7 @@ function renderToday() {
     body = batch.sets.map((s, i) => `<div class="setrow">
       <div class="row between"><span><span class="tag">${label(batch, i, st)}</span></span>
       ${locked ? '' : `<label class="small-print"><input type="checkbox" data-act="bought" data-i="${i}" ${s.bought !== false ? 'checked' : ''}> 我有買（NT$${L.PRICE}）</label>`}</div>
-      <div class="row between" style="margin-top:6px">${balls(s.numbers)}</div>
+      <div class="row between" style="margin-top:6px">${balls(s.numbers, { kill })}</div>
       <div class="row" style="margin-top:8px"><button class="small" data-act="copy" data-i="${i}">📋 複製</button>
       ${locked ? `<span class="small-print">${s.bought === false ? '（沒買，只記錄）' : ''}</span>` : `<button class="small" data-act="reroll" data-i="${i}">${s.strategy === 'manual' ? '✏️ 修改' : '🔁 重抽'}</button><button class="small" data-act="del" data-i="${i}">移除</button>`}</div></div>`).join('');
     if (!locked) {
@@ -414,6 +441,7 @@ function renderToday() {
     body += `<div class="row" style="margin-top:8px"><button class="grow" data-act="copyall">📋 複製全部</button>
       ${locked ? '' : `<button class="grow primary" data-act="lock">🔒 鎖定這 ${batch.sets.length} 組</button>`}</div>`;
     if (locked) body += `<div class="alert info" style="margin-top:10px">🔒 已於 ${new Date(batch.lockedAt).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false })}（台灣時間）鎖定，不可再修改。指紋 <code>${batch.fp || '-'}</code></div>`;
+    body += killLegendFor(date, st === 'settled');
   }
   const bought = batch ? batch.sets.filter(s => s.bought !== false).length * L.PRICE : 0;
   view.innerHTML = `${NOTICE}
@@ -508,17 +536,19 @@ function renderRecords() {
     const st = L.batchStatus(b, drawMap);
     const r = st === 'settled' ? L.settleBatch(b, drawMap) : null;
     const tag = { draft: '<span class="tag">草稿</span>', locked: '<span class="tag warn">已鎖定・等開獎</span>', settled: '<span class="tag ok">已對獎</span>', expired: '<span class="tag bad">逾時未鎖定・不計入</span>', void: '<span class="tag bad">該日無開獎・不計入</span>' }[st];
+    const kill = killAllOf(b.drawDate);
     const sets = b.sets.map((s, i) => {
       const rs = r?.sets[i];
       const strat = s.auto ? '🤖 自動選・' + L.STRATEGIES[s.strategy] : (S.state.settings.blind && st !== 'settled' && s.strategy !== 'manual') ? `第 ${i + 1} 組` : L.STRATEGIES[s.strategy];
       return `<div class="setrow"><div class="row between"><span class="small-print">${strat}${s.bought === false ? '・沒買' : ''}</span>
         ${rs ? `<span class="tag ${rs.matches >= 2 ? 'ok' : ''}">中 ${rs.matches} 顆${rs.prize === 'jackpot' ? ' 🎉頭獎！' : rs.amount ? ' ・' + L.money(rs.amount) : ''}</span>` : ''}</div>
-        ${balls(s.numbers, { small: true, hit: rs?.hitNumbers })}</div>`;
+        ${balls(s.numbers, { small: true, hit: rs?.hitNumbers, kill })}</div>`;
     }).join('');
     const draw = r?.draw;
     return `<div class="card"><div class="row between"><b>${fmtDate(b.drawDate)}</b>${tag}</div>
       ${draw ? `<div class="row" style="margin:6px 0"><span class="small-print">開獎${draw.issue ? ' 第' + draw.issue + '期' : ''}</span>${balls(draw.numbers, { small: true, draw: true })}</div>` : ''}
       ${sets}
+      ${kill.length ? killLegendHtml(st === 'settled') : ''}
       ${r ? `<div class="row between" style="margin-top:6px"><span>投入 ${L.money(r.spend)}</span><b class="${r.win - r.spend >= 0 ? 'pos' : 'neg'}">獎金 ${L.money(r.win)}（${L.money(r.win - r.spend)}）</b></div>` : ''}
       ${b.lockedAt ? `<div class="small-print">鎖定於 ${new Date(b.lockedAt).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false })}・指紋 ${b.fp || '-'}${st === 'locked' ? ' ・<a href="#" data-act="togglebuy" data-d="' + b.drawDate + '">切換「有買／沒買」</a>' : ''}</div>` : ''}
       ${!b.lockedAt ? `<div class="row" style="margin-top:6px"><button class="small danger" data-act="delbatch" data-d="${b.drawDate}">刪除這筆草稿</button></div>` : ''}</div>`;
@@ -868,7 +898,10 @@ function refreshSelfLeheDraft() {
   });
   const nEl = card.querySelector('#sl-n'); if (nEl) nEl.textContent = String(selfLeheSel.size);
   const ballsEl = card.querySelector('#sl-balls');
-  if (ballsEl) ballsEl.innerHTML = selfLeheSel.size ? balls([...selfLeheSel].sort((a, b) => a - b)) : '<span class="muted">還沒選號碼</span>';
+  const date = L.nextDrawDate();
+  if (ballsEl) ballsEl.innerHTML = selfLeheSel.size ? balls([...selfLeheSel].sort((a, b) => a - b), { kill: killAllOf(date) }) : '<span class="muted">還沒選號碼</span>';
+  const legendEl = card.querySelector('#sl-kill-legend');
+  if (legendEl) legendEl.innerHTML = selfLeheSel.size ? killLegendFor(date, false) : '';
   const costEl = card.querySelector('#sl-cost'); if (costEl) costEl.textContent = selfLeheCostText();
   const saveBtn = card.querySelector('[data-act=sl-save]');
   if (saveBtn) saveBtn.disabled = !selfLeheCanSave();
@@ -889,7 +922,8 @@ function selfLehePickHtml(e) {
     <div class="row between"><b>${fmtDate(e.drawDate)}</b>${tag}</div>
     <div class="small-print">${bought ? `有買・花費 ${L.money(H.entryCost(e, LS()))}` : '沒買（不計花費）'}${e.late ? '・截止後補登' : ''}</div>
     ${r ? `<div class="row" style="margin:6px 0"><span class="small-print">開獎${r.draw.issue ? ' 第' + r.draw.issue + '期' : ''}</span>${balls(r.draw.numbers, { small: true, draw: true })}</div>` : ''}
-    ${balls(e.numbers, { hit: r?.hitNumbers })}
+    ${balls(e.numbers, { hit: r?.hitNumbers, kill: killAllOf(e.drawDate) })}
+    ${killLegendFor(e.drawDate, !!r)}
     ${plays}
     ${r ? `<div class="row between" style="margin-top:6px"><span>花費 ${L.money(r.cost)}</span><b class="${r.win - r.cost >= 0 ? 'pos' : 'neg'}">獎金 ${L.money(r.win)}</b></div>` : ''}
     <div class="row" style="margin-top:8px">
@@ -915,7 +949,8 @@ function selfLeheCard() {
     <div style="margin-top:10px"><b>這期已存</b>${today.length ? today.map(selfLehePickHtml).join('') : '<div class="muted" style="margin-top:6px">這期還沒存自己選的號碼。</div>'}</div>
     <div class="muted" style="margin-top:12px">已選 <b id="sl-n">${selfLeheSel.size}</b> 個</div>
     <div class="picker">${picker}</div>
-    <div id="sl-balls" class="row" style="margin:6px 0">${selfLeheSel.size ? balls([...selfLeheSel].sort((a, b) => a - b)) : '<span class="muted">還沒選號碼</span>'}</div>
+    <div id="sl-balls" class="row" style="margin:6px 0">${selfLeheSel.size ? balls([...selfLeheSel].sort((a, b) => a - b), { kill: killAllOf(date) }) : '<span class="muted">還沒選號碼</span>'}</div>
+    <div id="sl-kill-legend">${selfLeheSel.size ? killLegendFor(date, false) : ''}</div>
     <div class="playtoggles">${plays}</div>
     <div class="selfcost" id="sl-cost">${selfLeheCostText()}</div>
     <div class="row"><button class="grow" data-act="sl-clear">清除</button><button class="grow primary" data-act="sl-save" ${selfLeheCanSave() ? '' : 'disabled'}>儲存這組</button></div>
@@ -1110,7 +1145,7 @@ async function loadTrack(force = false) {
   const { manual, removed } = T.pruneManual(trackBase, tkManual());
   if (removed.length) try { localStorage.setItem(T.MANUAL_KEY, JSON.stringify(manual)); } catch {}
   trackData = T.mergeManual(trackBase, manual);
-  trackLoading = false; if (tab === 'track' || tab === 'arena' || tab === 'astats') render();
+  trackLoading = false; if (tab === 'track' || tab === 'arena' || tab === 'astats' || tab === 'today' || tab === 'records') render();
   if (removed.length) toast(`自動資料已有第 ${removed.join('、')} 期，自己補的已收掉`);
 }
 /** 預設要補的期別：最近一期已開獎的下一期；若已經有了就再往後一期 */

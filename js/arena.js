@@ -557,6 +557,17 @@ export function killPicks(picks, prevDraw, kmPicks) {
   return { prev, zero, kmOverlap, all: uniqSort([...prev, ...zero, ...kmOverlap]), kmReady };
 }
 
+/** 該日擂台選號的合併殺牌清單。沒有擂台選號時回空陣列，呼叫端略過撞號標記。 */
+export function killAllOnDate(date, entries, drawMap, kmByIssue = {}) {
+  const e = (entries || []).find(x => x && x.drawDate === date && x.picks && Object.keys(x.picks).length);
+  if (!e) return [];
+  const prev = prevDrawBefore(date, drawMap);
+  const draw = drawMap instanceof Map ? drawMap.get(date) : drawMap?.[date];
+  const issue = draw?.issue || issueOnDate(date, drawMap);
+  const km = kmPicksOf(issue, kmByIssue);
+  return killPicks(e.picks, prev?.numbers || [], km).all;
+}
+
 /** 開獎後：殺中（沒開）與破功（開出來）的號碼。 */
 export function killOutcome(nums, draw) {
   const list = uniqSort(nums);

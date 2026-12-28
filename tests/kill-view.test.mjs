@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as L from '../js/logic.js';
 import * as A from '../js/arena.js';
-import { todayKillHtml, killHistBlockHtml, kmKillRowHtml, strategyBallsHtml, KILL_OVERLAP_LEGEND } from '../js/kill-view.js';
+import { todayKillHtml, killHistBlockHtml, kmKillRowHtml, strategyBallsHtml, ballClassName, killLegendHtml, KILL_OVERLAP_LEGEND, KILL_OVERLAP_LEGEND_SETTLED } from '../js/kill-view.js';
 
 const rd = f => JSON.parse(fs.readFileSync(new URL('../data/' + f, import.meta.url)));
 const map = L.buildDrawMap(rd('history.json').draws, rd('results.json').draws, {});
@@ -60,8 +60,19 @@ const prev = [4, 14, 15, 16, 17];
   assert.equal(src.includes('KM 尚未報號'), false);
   assert.ok(src.includes('strategyBallsHtml'));
   assert.ok(src.includes('KILL_OVERLAP_LEGEND'));
+  assert.ok(src.includes('killAllOf'));
+  assert.ok(src.includes('killLegendFor'));
+  assert.ok(src.includes('function renderToday()'));
+  assert.ok(src.includes('function renderRecords()'));
+  assert.ok(/function renderToday\(\) \{[\s\S]*killAllOf\(date\)/.test(src));
+  assert.ok(/function renderRecords\(\) \{[\s\S]*killAllOf\(b\.drawDate\)/.test(src));
+  assert.ok(src.includes('balls(s.numbers, { kill })'));
+  assert.ok(src.includes('balls(s.numbers, { small: true, hit: rs?.hitNumbers, kill })'));
+  assert.ok(src.includes('balls(s.numbers, { hit: r?.hitNumbers, kill })'));
+  assert.ok(src.includes("balls(d.numbers, { small: true, draw: true })"));
+  assert.ok(src.includes("balls(draw.numbers, { small: true, draw: true })"));
   const sw = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.ok(sw.includes("const VERSION = 'v30'"));
+  assert.ok(sw.includes("const VERSION = 'v31'"));
   assert.ok(sw.includes('js/kill-view.js'));
 }
 
@@ -123,6 +134,68 @@ const prev = [4, 14, 15, 16, 17];
   }
   assert.ok(overlap > 0, '真實擂台選號應有撞到殺牌的號碼');
   if (drawNums.length) assert.ok(hitAndKill >= 0);
+}
+
+{
+  assert.equal(ballClassName({ small: true, kill: true }), 'ball small kill');
+  assert.equal(ballClassName({ small: true, hit: true, kill: true }), 'ball small hit kill');
+  assert.equal(ballClassName({ small: true, hit: true }), 'ball small hit');
+  assert.equal(ballClassName({ draw: true, small: true, kill: true, hit: true }), 'ball small draw');
+  assert.equal(ballClassName({ near: true, kill: true }), 'ball near kill');
+  assert.ok(killLegendHtml(false).includes(KILL_OVERLAP_LEGEND));
+  assert.ok(killLegendHtml(true).includes(KILL_OVERLAP_LEGEND_SETTLED));
+}
+
+{
+  assert.deepEqual(A.killAllOnDate('2026-10-01', [], map, {}), []);
+  assert.deepEqual(A.killAllOnDate('2026-12-26', [{ drawDate: '2026-12-25', picks: { a: [1, 2, 3, 4] } }], map, {}), []);
+  const entries = rd('arena_picks.json').entries;
+  const km = rd('k3km8000_picks.json').picks;
+  const e = entries.find(x => x.drawDate === '2026-12-26');
+  assert.ok(e);
+  const all = A.killAllOnDate('2026-12-26', entries, map, km);
+  const prevDraw = A.prevDrawBefore('2026-12-26', map);
+  const issue = (map.get('2026-12-26')?.issue) || A.issueOnDate('2026-12-26', map);
+  const expect = A.killPicks(e.picks, prevDraw?.numbers || [], A.kmPicksOf(issue, km)).all;
+  assert.deepEqual(all, expect);
+  assert.ok(all.length > 0);
+
+  const today = rd('today_picks.json').entries.find(x => x.drawDate === '2026-12-28') || rd('today_picks.json').entries.at(-1);
+  const todayKill = A.killAllOnDate(today.drawDate, entries, map, km);
+  assert.ok(todayKill.length > 0, '選號日應有擂台殺牌清單');
+  let todayOverlap = 0;
+  for (const s of today.sets) {
+    for (const n of s.numbers) {
+      const cls = ballClassName({ kill: todayKill.includes(n) });
+      if (todayKill.includes(n)) {
+        todayOverlap++;
+        assert.equal(cls, 'ball kill');
+      } else {
+        assert.equal(cls, 'ball');
+      }
+    }
+  }
+  assert.ok(todayOverlap > 0, '真實今日選號應有撞到殺牌的號碼');
+
+  const three = rd('three_picks.json').entries.find(x => x.drawDate === '2026-12-26');
+  assert.ok(three);
+  const threeKill = A.killAllOnDate('2026-12-26', entries, map, km);
+  const drawNums = map.get('2026-12-26')?.numbers || [];
+  let threeHitKill = 0;
+  for (const s of three.sets) {
+    for (const n of s.numbers) {
+      const hit = drawNums.includes(n);
+      const onKill = threeKill.includes(n);
+      const cls = ballClassName({ small: false, hit, kill: onKill });
+      if (hit && onKill) {
+        threeHitKill++;
+        assert.equal(cls, 'ball hit kill');
+      } else if (onKill) assert.equal(cls, 'ball kill');
+      else if (hit) assert.equal(cls, 'ball hit');
+      else assert.equal(cls, 'ball');
+    }
+  }
+  assert.ok(threeHitKill >= 0);
 }
 
 console.log('kill view ok');
