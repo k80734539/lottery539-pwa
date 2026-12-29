@@ -38,7 +38,7 @@ const prev = [4, 14, 15, 16, 17];
   const km = rd('k3km8000_picks.json').picks;
   const hist = A.killHistory(entries, map, km);
   const latest = hist[0];
-  assert.equal(latest.date, '2026-12-26');
+  assert.equal(latest.date, '2026-12-28');
   assert.equal(latest.kill.kmReady, false);
   const latestHtml = killHistBlockHtml(latest, { latest: true });
   assert.ok(latestHtml.includes('上一期殺牌'));
@@ -72,7 +72,7 @@ const prev = [4, 14, 15, 16, 17];
   assert.ok(src.includes("balls(d.numbers, { small: true, draw: true })"));
   assert.ok(src.includes("balls(draw.numbers, { small: true, draw: true })"));
   const sw = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.ok(sw.includes("const VERSION = 'v31'"));
+  assert.ok(sw.includes("const VERSION = 'v32'"));
   assert.ok(sw.includes('js/kill-view.js'));
 }
 

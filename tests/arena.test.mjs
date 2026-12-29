@@ -8,9 +8,17 @@ const map = L.buildDrawMap(rd('history.json').draws, rd('results.json').draws, {
 const chrono = L.drawsChrono(map);
 const nums = chrono.map(d => d.numbers);
 assert.ok(chrono.length >= 1352);
-assert.equal(A.ARENA.length, 22); assert.equal(A.BASE_IDS.length, 12); assert.equal(A.ORIG_IDS.length, 8); assert.equal(A.EXTRA_IDS.length, 2);
+assert.equal(A.ARENA.length, 23); assert.equal(A.BASE_IDS.length, 12); assert.equal(A.ORIG_IDS.length, 8); assert.equal(A.EXTRA_IDS.length, 2); assert.equal(A.KILL_IDS.length, 1);
 assert.equal(A.nameOf('dropprev'), '扣上期擂台高票');
 assert.equal(A.nameOf('coldnear'), '超冷2＋鄰號高票2');
+assert.equal(A.nameOf('killrand'), '刪去＋隨機');
+assert.deepEqual(A.ARENA_GROUPS.map(g => g.id), ['baseline', 'new', 'original', 'extra', 'kill']);
+assert.equal(A.groupedArena().length, 5);
+assert.equal(A.groupedArena().find(g => g.id === 'baseline').items.length, 3);
+assert.equal(A.groupedArena().find(g => g.id === 'new').items.length, 9);
+assert.equal(A.groupedArena().find(g => g.id === 'original').items.length, 8);
+assert.equal(A.groupedArena().find(g => g.id === 'extra').items.length, 2);
+assert.equal(A.groupedArena().find(g => g.id === 'kill').items.length, 1);
 
 // 理論分布
 assert.ok(Math.abs(A.P4.reduce((a, b) => a + b) - 1) < 1e-12);
@@ -406,9 +414,9 @@ console.log('arena stats ok');
   const hist = A.killHistory(entries, map, km);
   assert.ok(hist.length > 1 && hist.length <= 10);
   for (let i = 1; i < hist.length; i++) assert.ok(hist[i - 1].date > hist[i].date, '新到舊');
-  assert.equal(hist[0].date, '2026-12-26');
-  assert.equal(hist[0].issue, '115312');
-  assert.deepEqual(hist[0].draw, [7, 25, 27, 30, 34]);
+  assert.equal(hist[0].date, '2026-12-28');
+  assert.equal(hist[0].issue, '115313');
+  assert.deepEqual(hist[0].draw, [4, 10, 22, 24, 38]);
   assert.equal(hist[0].kill.kmReady, false);
   assert.deepEqual(hist[0].kill.kmOverlap, []);
   const h24 = hist.find(h => h.date === '2026-12-24');
@@ -433,10 +441,10 @@ console.log('arena stats ok');
   assert.equal(three.length, 3);
   assert.deepEqual(three.map(h => h.date), hist.slice(0, 3).map(h => h.date));
   assert.equal(A.killHistory(entries, map, km, 0).length, 0);
-  assert.equal(A.killHistory(entries, map, km, 1)[0].date, '2026-12-26');
+  assert.equal(A.killHistory(entries, map, km, 1)[0].date, '2026-12-28');
   const late = entries.map(e => ({ ...e, lockedAt: e.drawDate + 'T21:00:00+08:00' }));
   assert.equal(A.killHistory(late, map, km).length, 0);
-  const pending = [{ ...e24, drawDate: '2026-12-28', lockedAt: '2026-12-28T08:00:00+08:00' }];
+  const pending = [{ ...e24, drawDate: '2026-12-29', lockedAt: '2026-12-29T08:00:00+08:00' }];
   assert.equal(A.killHistory(pending, map, km).length, 0);
 }
 console.log('kill numbers ok');
@@ -482,7 +490,7 @@ console.log('kill history ok');
   assert.deepEqual(extra.coldnear, [6, 7, 10, 11]);
 }
 { // 衍生策略不計入重複號／殺牌票數
-  const picks = { a: [1, 2, 3, 4], b: [1, 5, 6, 7], dropprev: [1, 8, 9, 10], coldnear: [1, 11, 12, 13] };
+  const picks = { a: [1, 2, 3, 4], b: [1, 5, 6, 7], dropprev: [1, 8, 9, 10], coldnear: [1, 11, 12, 13], killrand: [1, 14, 15, 16] };
   assert.equal(A.pickCounts(picks)[1], 2);
   assert.deepEqual(A.repeatsOf(picks, null, 2), [{ n: 1, count: 2 }]);
 }
@@ -507,7 +515,9 @@ console.log('kill history ok');
   const withOrig = { ...old, picks: { ...base, ...orig } };
   assert.deepEqual(A.countedIds(withOrig), [...A.BASE_IDS, ...A.ORIG_IDS]);
   const withExtra = { ...withOrig, picks: { ...withOrig.picks, dropprev: e.picks.dropprev, coldnear: e.picks.coldnear } };
-  assert.deepEqual(A.countedIds(withExtra), A.ARENA_IDS);
+  assert.deepEqual(A.countedIds(withExtra), [...A.BASE_IDS, ...A.ORIG_IDS, ...A.EXTRA_IDS]);
+  const withKill = { ...withExtra, picks: { ...withExtra.picks, killrand: [1, 2, 3, 4] } };
+  assert.deepEqual(A.countedIds(withKill), A.ARENA_IDS);
 }
 { // 無未來資料洩漏
   const i = 700, base = A.pickAll(nums.slice(0, i), chrono[i].date);
@@ -516,4 +526,51 @@ console.log('kill history ok');
   assert.deepEqual(A.pickAll(tampered.slice(0, i), chrono[i].date).coldnear, base.coldnear);
 }
 console.log('extra strategies ok');
+
+// ---------- 刪去＋隨機 ----------
+{
+  const i = 800, past = nums.slice(0, i), date = chrono[i].date;
+  const p = A.pickAll(past, date);
+  const k = A.killPicks(p, past[past.length - 1], null);
+  assert.ok(A.validNumbers4(p.killrand));
+  assert.ok(p.killrand.every(n => !k.all.includes(n)), '刪去＋隨機不含合併殺牌');
+  assert.deepEqual(p.killrand, A.pickKillRand(past, date, p, null));
+  assert.deepEqual(A.pickAll(past, date).killrand, p.killrand, '刪去＋隨機可重現');
+  const withKill = A.pickCounts({ ...p, killrand: [1, 2, 3, 4] });
+  const without = A.pickCounts(Object.fromEntries(Object.entries(p).filter(([id]) => id !== 'killrand')));
+  assert.deepEqual(withKill, without, '刪去＋隨機不計票');
+  const km = rd('k3km8000_picks.json').picks;
+  const ctx = A.killPickCtx(date, chrono, km);
+  const pk = A.pickAll(past, date, ctx);
+  const kk = A.killPicks(pk, past[past.length - 1], ctx.kmPicks);
+  assert.ok(pk.killrand.every(n => !kk.all.includes(n)));
+  for (const id of A.ARENA_IDS.filter(id => id !== 'killrand')) assert.deepEqual(pk[id], p[id], id + ' 不受刪去法影響');
+}
+{
+  const entries = rd('arena_picks.json').entries;
+  const e = entries.find(x => x.drawDate === '2026-12-29');
+  assert.ok(e && !e.picks.killrand, '舊鎖定紀錄尚未含刪去＋隨機');
+  const clone = { drawDate: e.drawDate, lockedAt: e.lockedAt, fp: e.fp, picks: { ...e.picks } };
+  const before = JSON.stringify(clone.picks);
+  assert.equal(await A.appendKill(clone, chrono, rd('k3km8000_picks.json').picks, new Date('2026-12-29T12:00:00+08:00')), true);
+  assert.equal(clone.lockedAt, e.lockedAt); assert.equal(clone.fp, e.fp);
+  for (const id of Object.keys(e.picks)) assert.deepEqual(clone.picks[id], e.picks[id]);
+  assert.ok(A.validNumbers4(clone.picks.killrand));
+  const past = chrono.filter(d => d.date < e.drawDate).map(d => d.numbers);
+  const ctx = A.killPickCtx(e.drawDate, chrono, rd('k3km8000_picks.json').picks);
+  assert.deepEqual(clone.picks.killrand, A.pickKillRand(past, e.drawDate, e.picks, ctx.kmPicks));
+  const kill = A.killPicks(clone.picks, past[past.length - 1], ctx.kmPicks);
+  assert.ok(clone.picks.killrand.every(n => !kill.all.includes(n)));
+  assert.equal(await A.appendKill(clone, chrono, {}, new Date('2026-12-29T13:00:00+08:00')), false, '已補過不再補');
+  const oldDrawn = { drawDate: '2026-12-28', lockedAt: '2026-12-28T08:00:00+08:00', picks: { ...e.picks } };
+  delete oldDrawn.picks.killrand;
+  assert.equal(await A.appendKill(oldDrawn, chrono, {}, new Date('2026-12-29T12:00:00+08:00')), false, '已過截止不回補舊日期');
+  assert.equal(JSON.stringify(Object.fromEntries(Object.entries(clone.picks).filter(([id]) => id !== 'killrand'))), before);
+}
+{
+  const i = 700, base = A.pickAll(nums.slice(0, i), chrono[i].date);
+  const tampered = nums.map((d, k) => (k >= i ? [1, 2, 3, 4, 5] : d));
+  assert.deepEqual(A.pickAll(tampered.slice(0, i), chrono[i].date).killrand, base.killrand);
+}
+console.log('kill rand ok');
 

@@ -40,7 +40,7 @@
 
 ## 3. 每次改版必做事項
 
-1. 只要改了 `index.html`、`css/*`、`js/*`，或新增會被 App 用到的靜態檔，**一定要更新 `sw.js` 的 `VERSION`**。目前是 `v31`，下次改成 `v32`，之後每次再加 1。
+1. 只要改了 `index.html`、`css/*`、`js/*`，或新增會被 App 用到的靜態檔，**一定要更新 `sw.js` 的 `VERSION`**。目前是 `v32`，下次改成 `v33`，之後每次再加 1。
 2. 新增靜態檔時，同步加進 `sw.js` 的 `FILES`。漏了的話，iPhone PWA 會一直用舊快取。
 3. 只改 `AGENTS.md`、測試、或純資料檔時，不必為了這份說明去改 `VERSION`。
 4. 改完前，在專案根目錄跑完 `tests/` 裡全部測試，確認通過：
@@ -69,7 +69,7 @@ BASE=http://localhost:50065/ python3 tests/e2e_sync.py
 
 `tests/make_seed.mjs` 是幫 `tests/e2e_sync.py` 產生假資料，本身不是斷言測試。
 
-注意：`tests/e2e.py` 還在找舊期別 `115261`；`tests/e2e_arena.py` 還在檢查 6 個分頁、今日 12 個策略。現況是 8 個分頁、擂台 22 個策略，最新開獎期別會隨 `data/results.json` 更新。這兩支 E2E 若失敗，先對照是不是舊斷言，不要為了讓舊斷言通過而改回舊畫面。
+注意：`tests/e2e.py` 還在找舊期別 `115261`；`tests/e2e_arena.py` 還在檢查 6 個分頁、今日 12 個策略。現況是 8 個分頁、擂台 23 個策略，最新開獎期別會隨 `data/results.json` 更新。這兩支 E2E 若失敗，先對照是不是舊斷言，不要為了讓舊斷言通過而改回舊畫面。
 
 5. **不要改動使用者沒要求的舊資料檔**，也不要破壞現有 JSON 格式。伺服器選號腳本對「已經有的日期」不會覆寫，請維持這個行為。
 
@@ -84,7 +84,7 @@ BASE=http://localhost:50065/ python3 tests/e2e_sync.py
 | `js/app.js` | 畫面、分頁、同步、殺牌標記、啟動時註冊 `sw.js` |
 | `js/logic.js` | 台灣時間、今彩539 選號／對獎／統計（無畫面） |
 | `js/store.js` | `localStorage`，鍵名 `lottery539pwa:v1` |
-| `js/arena.js` | 擂台 22 個策略、殺牌 `killPicks` / `killAllOnDate` |
+| `js/arena.js` | 擂台 23 個策略、殺牌 `killPicks` / `killAllOnDate` |
 | `js/original.js` | 擂台裡「你的策略」8 個原版策略 |
 | `js/lehe.js` | 39樂合彩規則、花費、對獎 |
 | `js/suggest.js` | 樂合建議②（二合×2＋三合×2） |
@@ -96,15 +96,16 @@ BASE=http://localhost:50065/ python3 tests/e2e_sync.py
 
 其他根目錄檔：`index.html`、`css/style.css`、`sw.js`、`manifest.webmanifest`、`icons/`。
 
-### 擂台 22 個策略
+### 擂台 23 個策略
 
-`js/arena.js` 的 `ARENA` 共 22 個，每期每個策略選 **4 碼**：
+`js/arena.js` 的 `ARENA` 共 23 個，每期每個策略選 **4 碼**。畫面依分類列出：基準線、新策略、原版、實驗、刪去法。
 
 - 原本 12 個（`BASE_IDS`）：純隨機、冷熱混合、覆蓋最大化、近期熱號、遺漏回補、短期趨勢、共現配對、區間均衡、尾數分散、鄰號、加權隨機、多策略投票
 - 原版 8 個（`ORIG_IDS`，名稱後面加「（原版）」）
 - 後來加的 2 個（`EXTRA_IDS`）：`dropprev`「扣上期擂台高票」、`coldnear`「超冷2＋鄰號高票2」
+- 刪去法 1 個（`KILL_IDS`）：`killrand`「刪去＋隨機」——先拿掉當天合併殺牌，再從剩下號碼隨機抽 4 碼
 
-這 2 個衍生策略**不計入**重複號／殺牌票數，以免改寫舊的殺牌結果。殺牌票數只用原本 12 個策略。
+這 3 個衍生策略**不計入**重複號／殺牌票數，以免改寫舊的殺牌結果。殺牌票數只用原本策略（不含實驗與刪去法）。
 
 ### 殺牌與撞號變綠
 
@@ -125,7 +126,7 @@ BASE=http://localhost:50065/ python3 tests/e2e_sync.py
 | 檔案 | 做什麼 |
 | --- | --- |
 | `scripts/update_results.py` | 抓官網開獎，更新 `data/results.json` |
-| `scripts/arena_picks.mjs` | 鎖定下一期擂台 22 策略 → `data/arena_picks.json` |
+| `scripts/arena_picks.mjs` | 鎖定下一期擂台 23 策略 → `data/arena_picks.json` |
 | `scripts/today_picks.mjs` | 下一期「今日」3 組（每組 5 碼）→ `data/today_picks.json` |
 | `scripts/three_picks.mjs` | 下一期三顆選號 3 組 → `data/three_picks.json` |
 | `scripts/lehe_picks.mjs` | 下一期樂合建議② → `data/lehe_picks.json` |
@@ -143,7 +144,7 @@ BASE=http://localhost:50065/ python3 tests/e2e_sync.py
 
 ### `sw.js`
 
-- `VERSION` 目前 `v31`。程式走快取優先；`data/` 裡會常更新的 JSON 走網路優先。
+- `VERSION` 目前 `v32`。程式走快取優先；`data/` 裡會常更新的 JSON 走網路優先。
 - `FILES` 目前預先快取：`index.html`、`css/style.css`、上表那些 `js/*.js`、`manifest.webmanifest`、圖示、以及 `data/history.json`、`data/results.json`、`data/k3km8000_picks.json`、`data/lehe_picks.json`。
 - 網路優先的動態檔：`results.json`、`arena_picks.json`、`k3km8000_picks.json`、`lehe_picks.json`、`today_picks.json`、`three_picks.json`。
 
