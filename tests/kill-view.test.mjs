@@ -72,7 +72,7 @@ const prev = [4, 14, 15, 16, 17];
   assert.ok(src.includes("balls(d.numbers, { small: true, draw: true })"));
   assert.ok(src.includes("balls(draw.numbers, { small: true, draw: true })"));
   const sw = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.ok(sw.includes("const VERSION = 'v33'"));
+  assert.ok(sw.includes("const VERSION = 'v34'"));
   assert.ok(sw.includes('js/kill-view.js'));
 }
 
