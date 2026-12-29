@@ -7,33 +7,54 @@ export const PICK_N = 4;
 export const WARMUP = 30; // 回測前 30 期只當暖身資料，不計分
 
 export const ARENA = [
-  { id: 'random', name: '純隨機', kind: 'baseline', desc: '從 1–39 隨機抽 4 碼（基準線）' },
-  { id: 'hotcold', name: '冷熱混合', kind: 'baseline', desc: '近 100 期最熱 10 碼抽 2、遺漏最久 10 碼抽 2' },
-  { id: 'coverage', name: '覆蓋最大化', kind: 'baseline', desc: '4 碼等距分散（r、r+10、r+20、r+30），涵蓋整個號碼範圍' },
-  { id: 'hot30', name: '近期熱號', kind: 'new', desc: '近 30 期出現次數最多的 4 碼' },
-  { id: 'omission', name: '遺漏回補', kind: 'new', desc: '目前連續未開出期數最長的 4 碼' },
-  { id: 'momentum', name: '短期趨勢', kind: 'new', desc: '近 10 期出現率減近 100 期出現率，上升最多的 4 碼' },
-  { id: 'pair', name: '共現配對', kind: 'new', desc: '近 300 期最常一起開出的號碼組合，貪婪擴充到 4 碼' },
-  { id: 'balance', name: '區間均衡', kind: 'new', desc: '四個區間（1–10、11–20、21–30、31–39）各 1 碼，且 2 單 2 雙' },
-  { id: 'lastdigit', name: '尾數分散', kind: 'new', desc: '4 碼的尾數各不相同' },
-  { id: 'neighbor', name: '鄰號', kind: 'new', desc: '上一期開獎號碼的前後鄰號（±1）中隨機取 4 碼' },
-  { id: 'weighted', name: '加權隨機', kind: 'new', desc: '依近 100 期出現次數加權的隨機抽 4 碼' },
-  { id: 'ensemble', name: '多策略投票', kind: 'new', desc: '其他非隨機策略各投票，得票最高的 4 碼' },
+  { id: 'random', name: '純隨機', kind: 'baseline', group: 'baseline', desc: '從 1–39 隨機抽 4 碼（基準線）' },
+  { id: 'hotcold', name: '冷熱混合', kind: 'baseline', group: 'baseline', desc: '近 100 期最熱 10 碼抽 2、遺漏最久 10 碼抽 2' },
+  { id: 'coverage', name: '覆蓋最大化', kind: 'baseline', group: 'baseline', desc: '4 碼等距分散（r、r+10、r+20、r+30），涵蓋整個號碼範圍' },
+  { id: 'hot30', name: '近期熱號', kind: 'new', group: 'new', desc: '近 30 期出現次數最多的 4 碼' },
+  { id: 'omission', name: '遺漏回補', kind: 'new', group: 'new', desc: '目前連續未開出期數最長的 4 碼' },
+  { id: 'momentum', name: '短期趨勢', kind: 'new', group: 'new', desc: '近 10 期出現率減近 100 期出現率，上升最多的 4 碼' },
+  { id: 'pair', name: '共現配對', kind: 'new', group: 'new', desc: '近 300 期最常一起開出的號碼組合，貪婪擴充到 4 碼' },
+  { id: 'balance', name: '區間均衡', kind: 'new', group: 'new', desc: '四個區間（1–10、11–20、21–30、31–39）各 1 碼，且 2 單 2 雙' },
+  { id: 'lastdigit', name: '尾數分散', kind: 'new', group: 'new', desc: '4 碼的尾數各不相同' },
+  { id: 'neighbor', name: '鄰號', kind: 'new', group: 'new', desc: '上一期開獎號碼的前後鄰號（±1）中隨機取 4 碼' },
+  { id: 'weighted', name: '加權隨機', kind: 'new', group: 'new', desc: '依近 100 期出現次數加權的隨機抽 4 碼' },
+  { id: 'ensemble', name: '多策略投票', kind: 'new', group: 'new', desc: '其他非隨機策略各投票，得票最高的 4 碼' },
 ];
 /** 原本 12 個策略（舊紀錄都有這些；指紋、多策略投票、新投票策略的票源只用它們） */
 export const BASE_IDS = ARENA.map(s => s.id);
 // 「你的策略」：原版 Python 專案的 8 個每日策略（kind 'original'，名稱加「（原版）」避免與擂台同名策略混淆）
-for (const o of ORIGINAL) ARENA.push({ id: o.id, name: `${o.py}（原版）`, py: o.py, kind: 'original', desc: o.desc });
+for (const o of ORIGINAL) ARENA.push({ id: o.id, name: `${o.py}（原版）`, py: o.py, kind: 'original', group: 'original', desc: o.desc });
 export const ORIG_IDS = ORIGINAL.map(o => o.id);
 /** 由原本 12 策略投票衍生的 2 個策略（不計入重複號／殺牌票數，以免改寫歷史殺牌） */
 export const EXTRA = [
-  { id: 'dropprev', name: '扣上期擂台高票', kind: 'new', desc: '原本 12 個策略投票後，去掉上一期開過的號碼，取得票最高的 4 碼' },
-  { id: 'coldnear', name: '超冷2＋鄰號高票2', kind: 'new', desc: '先取最久沒開的 2 碼（不含上期），再從上期鄰號裡取擂台得票最高的 2 碼' },
+  { id: 'dropprev', name: '扣上期擂台高票', kind: 'extra', group: 'extra', desc: '原本 12 個策略投票後，去掉上一期開過的號碼，取得票最高的 4 碼' },
+  { id: 'coldnear', name: '超冷2＋鄰號高票2', kind: 'extra', group: 'extra', desc: '先取最久沒開的 2 碼（不含上期），再從上期鄰號裡取擂台得票最高的 2 碼' },
 ];
 for (const s of EXTRA) ARENA.push(s);
 export const EXTRA_IDS = EXTRA.map(s => s.id);
+/** 刪去法：先拿掉當天合併殺牌，再從剩下號碼抽 4 碼。不計入投票／殺牌／今日重點。 */
+export const KILL = [
+  { id: 'killrand', name: '刪去＋隨機', kind: 'kill', group: 'kill', desc: '先拿掉當天合併殺牌的號碼，再從剩下的號碼隨機抽 4 碼' },
+];
+for (const s of KILL) ARENA.push(s);
+export const KILL_IDS = KILL.map(s => s.id);
+/** 衍生策略：不計入重複號、殺牌票數、今日重點 */
+export const SKIP_VOTE_IDS = [...EXTRA_IDS, ...KILL_IDS];
 export const ARENA_IDS = ARENA.map(s => s.id);
 export const nameOf = id => ARENA.find(s => s.id === id)?.name ?? id;
+export const ARENA_GROUPS = [
+  { id: 'baseline', name: '基準線' },
+  { id: 'new', name: '新策略' },
+  { id: 'original', name: '原版' },
+  { id: 'extra', name: '實驗' },
+  { id: 'kill', name: '刪去法' },
+];
+export const groupOf = id => ARENA.find(s => s.id === id)?.group ?? '';
+export const kindLabel = kind => ({ baseline: '基準', original: '原版', extra: '實驗', kill: '刪去', new: '新' }[kind] || '新');
+/** 依分類切開清單，空分類略過。items 維持傳入順序。 */
+export function groupedArena(items = ARENA) {
+  return ARENA_GROUPS.map(g => ({ ...g, items: items.filter(s => (s.group || groupOf(s.id)) === g.id) })).filter(g => g.items.length);
+}
 
 // ---------- 確定性隨機：同一天、同一策略、同一份歷史 → 永遠同一組 ----------
 export function seedFor(date, id) {
@@ -67,8 +88,8 @@ function omissionOf(past) {
   return o;
 }
 
-/** past：由舊到新的開獎號碼陣列（只含該期以前）。回傳 {strategyId: [4 碼]}。 */
-export function pickAll(past, date) {
+/** past：由舊到新的開獎號碼陣列（只含該期以前）。ctx.kmPicks 有給時，刪去法會把 KM 殺牌算進去。回傳 {strategyId: [4 碼]}。 */
+export function pickAll(past, date, ctx = {}) {
   const R = id => mulberry32(seedFor(date, id));
   const n = past.length;
   const f10 = freqOf(past, 10), f30 = freqOf(past, 30), f100 = freqOf(past, 100);
@@ -167,6 +188,7 @@ export function pickAll(past, date) {
   }
   Object.assign(out, pickOriginal(past, date));
   Object.assign(out, pickExtra(past, out));
+  out.killrand = pickKillRand(past, date, out, ctx.kmPicks);
   return out;
 }
 /** 原本 12 個策略各投 1 票（同一策略重複號碼只算一次）。 */
@@ -209,6 +231,22 @@ export function pickExtra(past, picks) {
   }
   return { dropprev, coldnear: sortNum(chosen) };
 }
+/** 刪去＋隨機：合併殺牌拿掉後，從剩下號碼用當日種子抽 4 碼。須在其他策略之後計算。 */
+export function pickKillRand(past, date, picks, kmPicks = null) {
+  const prev = past.length ? past[past.length - 1] : [];
+  const kill = new Set(killPicks(picks, prev, kmPicks).all);
+  let pool = ALL.filter(n => !kill.has(n));
+  const rng = mulberry32(seedFor(date, 'killrand'));
+  if (pool.length < PICK_N) pool = pool.concat(shuffle([...kill], rng));
+  return sortNum(shuffle(pool, rng).slice(0, PICK_N));
+}
+/** 從開獎資料與 KM 對照表組出 pickAll 需要的殺牌上下文。 */
+export function killPickCtx(date, chrono, kmByIssue = {}) {
+  const list = Array.isArray(chrono) ? chrono : [];
+  const drawMap = new Map(list.filter(d => d?.date).map(d => [d.date, d]));
+  const issue = issueOnDate(date, drawMap);
+  return { kmPicks: kmPicksOf(issue, kmByIssue) };
+}
 /** 只算「你的策略」8 碼組（同樣的種子方式）；沒有歷史資料時退回種子隨機 4 碼 */
 export function pickOriginal(past, date) {
   const R = id => mulberry32(seedFor(date, id));
@@ -230,7 +268,7 @@ export function hits(pick, draw) { const s = new Set(draw); return pick.filter(n
 export function pickCounts(picks = {}) {
   const c = Object.create(null);
   for (const [id, nums] of Object.entries(picks)) {
-    if (EXTRA_IDS.includes(id) || !Array.isArray(nums)) continue;
+    if (SKIP_VOTE_IDS.includes(id) || !Array.isArray(nums)) continue;
     for (const n of new Set(nums)) {
       const k = +n;
       if (!Number.isInteger(k)) continue;
@@ -342,7 +380,7 @@ export function verdictText(ev, minN = 30) {
 
 // ---------- walk-forward 回測 ----------
 /** chrono: [{date, numbers}] 由舊到新。第 i 期只用 0..i-1 期的資料選號。前 warm 期只當暖身。 */
-export function backtestArena(chrono, warm = WARMUP) {
+export function backtestArena(chrono, warm = WARMUP, kmByIssue = {}) {
   const nums = chrono.map(d => d.numbers);
   const dist = Object.fromEntries(ARENA_IDS.map(id => [id, [0, 0, 0, 0, 0]]));
   let evaluated = 0;
@@ -350,7 +388,7 @@ export function backtestArena(chrono, warm = WARMUP) {
   const curve = { dates: [], byId: Object.fromEntries(ARENA_IDS.map(id => [id, []])) }; // 累計平均命中（抽樣約 200 點）
   const step = Math.max(1, Math.ceil((nums.length - warm) / 200));
   for (let i = warm; i < nums.length; i++) {
-    const picks = pickAll(nums.slice(0, i), chrono[i].date);
+    const picks = pickAll(nums.slice(0, i), chrono[i].date, killPickCtx(chrono[i].date, chrono, kmByIssue));
     for (const id of ARENA_IDS) { const k = hits(picks[id], nums[i]); dist[id][k]++; cum[id] += k; }
     evaluated++;
     if ((i - warm) % step === 0 || i === nums.length - 1) { curve.dates.push(chrono[i].date); for (const id of ARENA_IDS) curve.byId[id].push(cum[id] / evaluated); }
@@ -370,11 +408,16 @@ export function origCounts(e) {
 export function extraCounts(e) {
   return !!e?.picks && EXTRA_IDS.every(id => validNumbers4(e.picks[id]));
 }
+/** 這筆紀錄「刪去法」是否有效 */
+export function killCounts(e) {
+  return !!e?.picks && KILL_IDS.every(id => validNumbers4(e.picks[id]));
+}
 /** 這筆紀錄會計分的策略 id */
 export function countedIds(e) {
   if (!entryCounts(e)) return [];
   const ids = origCounts(e) ? [...BASE_IDS, ...ORIG_IDS] : [...BASE_IDS];
   if (extraCounts(e)) ids.push(...EXTRA_IDS);
+  if (killCounts(e)) ids.push(...KILL_IDS);
   return ids;
 }
 /** 舊紀錄補上兩個衍生策略：不改原本選號、鎖定時間與指紋。票數用該筆已鎖定的原本 12 策略。 */
@@ -383,6 +426,15 @@ export async function appendExtra(entry, chrono) {
   const past = (chrono || []).filter(d => d.date < entry.drawDate);
   Object.assign(entry.picks, pickExtra(past.map(d => d.numbers), entry.picks));
   return extraCounts(entry);
+}
+/** 尚未開獎的鎖定紀錄補上刪去法：不改原本選號、鎖定時間與指紋。已開獎的舊日期不回補。 */
+export async function appendKill(entry, chrono, kmByIssue = {}, now = new Date()) {
+  if (!entry?.picks || killCounts(entry) || !BASE_IDS.every(id => validNumbers4(entry.picks[id]))) return false;
+  if (!(now < cutoffInstant(entry.drawDate))) return false;
+  const past = (chrono || []).filter(d => d.date < entry.drawDate);
+  const ctx = killPickCtx(entry.drawDate, chrono, kmByIssue);
+  entry.picks.killrand = pickKillRand(past.map(d => d.numbers), entry.drawDate, entry.picks, ctx.kmPicks);
+  return killCounts(entry);
 }
 /** 舊紀錄（只有 12 個策略）在開獎日 20:30 前補上「你的策略」：不改動原本的選號與指紋，另存補上時間與指紋。 */
 export async function appendOriginal(entry, chrono, now = new Date()) {
@@ -397,9 +449,9 @@ export async function appendOriginal(entry, chrono, now = new Date()) {
 }
 export function validNumbers4(a) { return Array.isArray(a) && a.length === 4 && new Set(a).size === 4 && a.every(n => Number.isInteger(n) && n >= 1 && n <= 39); }
 /** 為 date 這一期建立紀錄：用 date 以前的開獎資料。 */
-export async function makeEntry(date, chrono, now = new Date()) {
+export async function makeEntry(date, chrono, now = new Date(), kmByIssue = {}) {
   const past = chrono.filter(d => d.date < date);
-  const picks = pickAll(past.map(d => d.numbers), date);
+  const picks = pickAll(past.map(d => d.numbers), date, killPickCtx(date, chrono, kmByIssue));
   const lockedAt = now.toISOString();
   return { drawDate: date, lockedAt, histLast: past.length ? past[past.length - 1].date : null, histCount: past.length, picks, fp: await entryFingerprint(date, lockedAt, picks) };
 }
@@ -435,6 +487,7 @@ export function settleEntries(entries, drawMap) {
   settled.sort((a, b) => (a.date < b.date ? 1 : -1));
   for (const id of ORIG_IDS) if (!dist[id].some(Boolean)) delete dist[id]; // 還沒有已開獎紀錄的「你的策略」不列入檢定
   for (const id of EXTRA_IDS) if (!dist[id].some(Boolean)) delete dist[id];
+  for (const id of KILL_IDS) if (!dist[id].some(Boolean)) delete dist[id];
   return { dist, settled };
 }
 

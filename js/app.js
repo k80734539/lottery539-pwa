@@ -138,6 +138,7 @@ async function mergeServerArena() {
         let next = le;
         if (A.origCounts(se) && !A.origCounts(le)) next = { ...next, picks: { ...next.picks, ...se.picks }, origLockedAt: se.origLockedAt, origFp: se.origFp, origHistCount: se.origHistCount };
         if (A.extraCounts(se) && !A.extraCounts(next)) next = { ...next, picks: { ...next.picks, ...Object.fromEntries(A.EXTRA_IDS.map(id => [id, se.picks[id]])) } };
+        if (A.killCounts(se) && !A.killCounts(next)) next = { ...next, picks: { ...next.picks, ...Object.fromEntries(A.KILL_IDS.map(id => [id, se.picks[id]])) } };
         if (next !== le) { S.state.arena.entries[i] = next; changed = true; }
       }
     }
@@ -306,6 +307,32 @@ function strategiesByRate(ids, rates = null) {
   rates = rates || rateById();
   const rows = [...new Set(ids)].map(id => rates[id] || { id, mean: -1, n: -1 });
   return A.rankByHitRate(rows).map(r => A.ARENA.find(s => s.id === r.id)).filter(Boolean);
+}
+function rankedItems(list) {
+  return list.map((s, i) => ({ s, rank: i + 1 }));
+}
+function groupedCardsHtml(list, renderCard) {
+  const ranked = rankedItems(list);
+  return A.groupedArena(ranked.map(x => x.s)).map(g => {
+    const items = ranked.filter(x => g.items.some(s => s.id === x.s.id));
+    return `<details class="arena-group" open><summary>${g.name}（${items.length}）</summary>${items.map(x => renderCard(x.s, x.rank)).join('')}</details>`;
+  }).join('');
+}
+function groupedTableHtml(rows, colCount, renderRow) {
+  const ranked = rows.map((r, i) => ({ ...r, rank: i + 1 }));
+  return A.ARENA_GROUPS.map(g => {
+    const items = ranked.filter(r => A.groupOf(r.id || r.s?.id) === g.id);
+    if (!items.length) return '';
+    return `<tr class="group-head"><td colspan="${colCount}">${g.name}</td></tr>${items.map(renderRow).join('')}`;
+  }).join('');
+}
+function groupedLegendHtml(hidden, act) {
+  const btn = it => `<button class="small" data-act="${act}" data-id="${it.id}" aria-pressed="${!hidden.has(it.id)}" style="opacity:${hidden.has(it.id) ? 0.4 : 1}"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${it.color};margin-right:4px;vertical-align:middle"></span>${it.name}</button>`;
+  const groups = A.groupedArena(A.ARENA).map(g => `<div class="arena-legend-group"><div class="small-print">${g.name}</div><div class="row" style="flex-wrap:wrap;gap:4px">${g.items.map(s => btn({ id: s.id, name: s.name, color: colorOf(s.id) })).join('')}</div></div>`).join('');
+  return `${groups}<div class="row" style="flex-wrap:wrap;gap:4px;margin-top:6px"><button class="small" data-act="${act}" data-id="__all">全選</button><button class="small" data-act="${act}" data-id="__none">全不選</button></div>`;
+}
+function groupedButtonsHtml(list, renderBtn) {
+  return A.groupedArena(list).map(g => `<div class="arena-legend-group"><div class="small-print">${g.name}</div><div class="row" style="flex-wrap:wrap;gap:4px">${g.items.map(renderBtn).join('')}</div></div>`).join('');
 }
 function kmPickMap() { return (trackData && trackData.picks) || {}; }
 function killOf(date, picks) {
@@ -631,14 +658,16 @@ let arenaBusy = false;
 async function ensureArena() {
   if (arenaBusy) return; arenaBusy = true;
   try {
+    await kmReady();
     const date = L.nextDrawDate();
     if (!S.state.arena.entries.some(e => e.drawDate === date)) {
-      const e = await A.makeEntry(date, drawChrono);
+      const e = await A.makeEntry(date, drawChrono, new Date(), kmPickMap());
       // 以 nextDrawDate 產生者必然早於 20:30；再檢查一次避免時鐘邊界
       if (A.entryCounts(e)) { S.state.arena.entries.push(e); S.save(); }
     } else {
       const e = S.state.arena.entries.find(x => x.drawDate === date);
       if (e && await A.appendOriginal(e, drawChrono)) S.save(); // 舊版建立的紀錄：20:30 前補上「你的策略」
+      if (e && await A.appendKill(e, drawChrono, kmPickMap())) S.save(); // 尚未開獎的鎖定紀錄補上刪去＋隨機
     }
     let extraChanged = false;
     for (const e of S.state.arena.entries) if (await A.appendExtra(e, drawChrono)) extraChanged = true;
@@ -649,7 +678,8 @@ function arenaSettled() { return A.settleEntries(S.state.arena.entries, drawMap)
 function fmtP(p) { return p === null || p === undefined ? '—' : p < 0.001 ? '<0.001' : p.toFixed(3); }
 function arenaDistTable(ev, { showTheory = null, forward = false } = {}) {
   const rows = A.rankByHitRate(ev.rows);
-  const body = rows.map(r => `<tr class="${r.id === 'random' ? 'base' : ''}${r.sig ? ' sig' : ''}"><td class="sname">${A.nameOf(r.id)}${r.better ? ' ⭐' : ''} <span class="small-print">${fmtHitPct(r)}</span></td><td>${r.mean.toFixed(3)}</td><td>${r.lo.toFixed(3)}~${r.hi.toFixed(3)}</td>${forward ? `<td>${r.n}</td>` : r.dist.map(c => `<td>${c}</td>`).join('')}<td>${r.adjMin === null ? '—' : r.z.toFixed(2)}</td><td>${fmtP(r.adjMin)}</td></tr>`).join('');
+  const cols = forward ? 7 : 10;
+  const body = groupedTableHtml(rows, cols, r => `<tr class="${r.id === 'random' ? 'base' : ''}${r.sig ? ' sig' : ''}"><td class="sname"><span class="arena-rank">${r.rank}</span>${A.nameOf(r.id)}${r.better ? ' ⭐' : ''} <span class="small-print">${fmtHitPct(r)}</span></td><td>${r.mean.toFixed(3)}</td><td>${r.lo.toFixed(3)}~${r.hi.toFixed(3)}</td>${forward ? `<td>${r.n}</td>` : r.dist.map(c => `<td>${c}</td>`).join('')}<td>${r.adjMin === null ? '—' : r.z.toFixed(2)}</td><td>${fmtP(r.adjMin)}</td></tr>`);
   const head = `<tr><th>策略</th><th>平均命中</th><th>95%區間</th>${forward ? '<th>期數</th>' : '<th>0顆</th><th>1顆</th><th>2顆</th><th>3顆</th><th>4顆</th>'}<th>z</th><th>校正p</th></tr>`;
   const theory = showTheory ? `<tr class="base"><td><b>理論隨機</b></td><td>${A.MEAN4.toFixed(3)}</td><td>—</td>${forward ? '<td>—</td>' : A.P4.map(p => `<td>${(p * showTheory).toFixed(1)}</td>`).join('')}<td>0</td><td>—</td></tr>` : `<tr class="base"><td><b>理論隨機</b></td><td>${A.MEAN4.toFixed(3)}</td><td>—</td><td>—</td><td>0</td><td>—</td></tr>`;
   return `<div class="tablewrap"><table><thead>${head}</thead><tbody>${body}${theory}</tbody></table></div>`;
@@ -661,7 +691,7 @@ function arenaChart(dates, byId, hidden, act, note) {
   const series = A.ARENA.filter(s => !hidden.has(s.id)).map(s => ({ id: s.id, name: s.name, color: colorOf(s.id), values: byId[s.id] || [], bold: s.id === 'random', dash: s.kind === 'original' }));
   return `<div class="card"><h2>📈 累計平均命中走勢</h2><div class="small-print">${note}虛線為理論隨機 ${A.MEAN4.toFixed(4)} 顆／期。點下面的策略可以顯示或隱藏。</div>
     ${G.lineChart({ series, labels: dates.map(shortDate), baseline: A.MEAN4, baselineLabel: '理論 0.5128', digits: 2 })}
-    ${G.legend(A.ARENA.map(s => ({ id: s.id, name: s.name, color: colorOf(s.id) })), hidden, act)}</div>`;
+    ${groupedLegendHtml(hidden, act)}</div>`;
 }
 function liveCurve(settled) {
   const chrono = [...settled].sort((a, b) => (a.date < b.date ? -1 : 1));
@@ -704,11 +734,11 @@ function renderArena() {
     const e = S.state.arena.entries.find(x => x.drawDate === date);
     const todayDraw = e && drawMap.get(date);
     const rates = e ? rateById() : {};
-    const todayList = e ? strategiesByRate(Object.keys(e.picks)) : [];
+    const todayList = e ? strategiesByRate(Object.keys(e.picks).filter(id => e.picks[id])) : [];
     const killAll = e ? killOf(date, e.picks).all : [];
     const todayHits = id => todayDraw ? e.picks[id].filter(n => todayDraw.numbers.includes(n)) : [];
-    const stratCards = todayList.map(s => `<div class="pickcard"><div class="row between"><span><span class="sname">${s.name}</span> <span class="tag">${fmtHitPct(rates[s.id])}</span> <span class="tag ${s.kind === 'baseline' ? '' : 'ok'}">${s.kind === 'baseline' ? '基準' : s.kind === 'original' ? '原版' : '新'}</span></span><button class="small" data-act="acopy" data-id="${s.id}">📋 複製</button></div>
-        <div class="small-print">${s.desc}</div>${strategyBallsHtml(e.picks[s.id], { small: true, hit: todayHits(s.id), kill: killAll })}</div>`).join('');
+    const stratCards = groupedCardsHtml(todayList, (s, rank) => `<div class="pickcard"><div class="row between"><span><span class="arena-rank">${rank}</span><span class="sname">${s.name}</span> <span class="tag">${fmtHitPct(rates[s.id])}</span> <span class="tag ${s.kind === 'baseline' ? '' : 'ok'}">${A.kindLabel(s.kind)}</span></span><button class="small" data-act="acopy" data-id="${s.id}">📋 複製</button></div>
+        <div class="small-print">${s.desc}</div>${strategyBallsHtml(e.picks[s.id], { small: true, hit: todayHits(s.id), kill: killAll })}</div>`);
     body = e ? `${championCard(date, e)}${todayFocus(e.picks, todayDraw && todayDraw.numbers)}${todayKill(date, e.picks, todayDraw && todayDraw.numbers)}
       <div class="row between" style="margin:8px 0 4px"><span class="sname">${fmtDate(date)}</span><span class="tag ok">已自動鎖定</span></div>
       <div class="small-print kill-overlap-legend">${todayDraw ? KILL_OVERLAP_LEGEND_SETTLED : KILL_OVERLAP_LEGEND}</div>
@@ -735,7 +765,7 @@ function renderArena() {
         return `<details class="card"${i === 0 ? ' open' : ''}><summary><b>${fmtDate(st.date)}</b>${i === 0 ? '（最近一期）' : ''} <span class="small-print">最佳 ${Math.max(...Object.values(st.hits))} 顆</span></summary><div class="row" style="margin:6px 0"><span class="small-print">開獎</span>${balls(st.draw.numbers, { small: true, draw: true })}</div>
       ${repeatBox(st.picks, st.draw.numbers)}
       <div class="small-print kill-overlap-legend">${KILL_OVERLAP_LEGEND_SETTLED}</div>
-      ${strategiesByRate(Object.keys(st.hits), rates).map(s => `<div class="pickcard"><div class="row between"><span><span class="sname">${s.name}</span> <span class="tag">${fmtHitPct(rates[s.id])}</span></span><span class="tag ${st.hits[s.id] >= 2 ? 'ok' : ''}">中 ${st.hits[s.id]} 顆</span></div>${strategyBallsHtml(st.picks[s.id], { small: true, hit: st.picks[s.id].filter(n => st.draw.numbers.includes(n)), kill: killAll })}</div>`).join('')}</details>`;
+      ${groupedCardsHtml(strategiesByRate(Object.keys(st.hits), rates), (s, rank) => `<div class="pickcard"><div class="row between"><span><span class="arena-rank">${rank}</span><span class="sname">${s.name}</span> <span class="tag">${fmtHitPct(rates[s.id])}</span></span><span class="tag ${st.hits[s.id] >= 2 ? 'ok' : ''}">中 ${st.hits[s.id]} 顆</span></div>${strategyBallsHtml(st.picks[s.id], { small: true, hit: st.picks[s.id].filter(n => st.draw.numbers.includes(n)), kill: killAll })}</div>`)}</details>`;
       }).join('')}`;
   } else {
     if (!arenaBt) {
@@ -766,8 +796,8 @@ function onArenaClick(e) {
   const t = e.target.closest('[data-act]'); if (!t) return;
   if (t.dataset.act === 'chart-live' || t.dataset.act === 'chart-bt') { G.toggle(t.dataset.act === 'chart-live' ? hiddenLive : hiddenBt, t.dataset.id, A.ARENA_IDS); const y = window.scrollY; render(); window.scrollTo(0, y); return; }
   if (t.dataset.act === 'abt') {
-    t.disabled = true; t.textContent = '計算中…（22 個策略，約 10–20 秒）';
-    setTimeout(() => { arenaBt = A.backtestArena(drawChrono); render(); }, 30);
+    t.disabled = true; t.textContent = '計算中…（23 個策略，約 10–20 秒）';
+    setTimeout(() => { arenaBt = A.backtestArena(drawChrono, A.WARMUP, kmPickMap()); render(); }, 30);
   } else if (t.dataset.act === 'acopy') {
     const en = S.state.arena.entries.find(x => x.drawDate === L.nextDrawDate());
     if (en) copyText(L.fmtNums(en.picks[t.dataset.id]));
@@ -776,10 +806,10 @@ function onArenaClick(e) {
 
 // ---------- 擂台戰績 ----------
 function nextHitTable(title, rows, key) {
-  const body = rows.map(({ s, nx }) => {
+  const body = groupedTableHtml(rows, 5, ({ s, nx, rank }) => {
     const b = nx[key];
-    return `<tr class="${s.id === 'random' ? 'base' : ''}"><td class="sname">${s.name}</td><td>${b.n}</td><td>${b.n ? b.h0 : '—'}</td><td>${b.n ? b.h1 : '—'}</td><td>${b.n ? b.ge2 : '—'}</td></tr>`;
-  }).join('');
+    return `<tr class="${s.id === 'random' ? 'base' : ''}"><td class="sname"><span class="arena-rank">${rank}</span>${s.name}</td><td>${b.n}</td><td>${b.n ? b.h0 : '—'}</td><td>${b.n ? b.h1 : '—'}</td><td>${b.n ? b.ge2 : '—'}</td></tr>`;
+  });
   return `<h2 style="margin:12px 0 6px">${title}</h2>
     <div class="tablewrap"><table class="astats-table"><thead><tr><th>策略</th><th>次數</th><th>下期0</th><th>下期1</th><th>下期2+</th></tr></thead><tbody>${body}</tbody></table></div>`;
 }
@@ -824,11 +854,11 @@ function renderArenaStats() {
     return;
   }
   const al = H.arenaLehe(settled, A.ARENA_IDS);
-  const leheRows = ranked.map(s => {
+  const leheRows = groupedTableHtml(ranked.map(s => ({ s, id: s.id })), 5, ({ s, rank }) => {
     const o = al[s.id];
-    return `<tr class="${s.id === 'random' ? 'base' : ''}"><td class="sname">${s.name}</td><td>${o.draws}</td><td>${o[2]}</td><td>${o[3]}</td><td>${o[4]}</td></tr>`;
-  }).join('');
-  const nextRows = ranked.map(s => ({ s, nx: nxt[s.id] }));
+    return `<tr class="${s.id === 'random' ? 'base' : ''}"><td class="sname"><span class="arena-rank">${rank}</span>${s.name}</td><td>${o.draws}</td><td>${o[2]}</td><td>${o[3]}</td><td>${o[4]}</td></tr>`;
+  });
+  const nextRows = ranked.map(s => ({ s, id: s.id, nx: nxt[s.id] }));
   const ap = H.arenaPLSeries(settled, A.ARENA_IDS, H.DEFAULT_SETTINGS);
   const series = A.ARENA.filter(s => !hiddenLh.has(s.id)).map(s => ({ id: s.id, name: s.name, color: colorOf(s.id), values: ap.byId[s.id], bold: s.id === 'random', dash: s.kind === 'original' }));
   view.innerHTML = `${NOTICE}${intro}
@@ -836,12 +866,12 @@ function renderArenaStats() {
   ${killHistoryCard()}
   <div class="card"><h2>每個策略中了幾顆</h2>
     <div class="tablewrap"><table class="astats-table"><thead><tr><th>策略</th><th>期數</th><th>總命中</th><th>至少2顆</th></tr></thead><tbody>
-    ${ranked.map(s => { const o = sum[s.id]; return `<tr class="${s.id === 'random' ? 'base' : ''}"><td class="sname">${s.name}</td><td>${o.n}</td><td>${o.total}</td><td>${o.ge2}</td></tr>`; }).join('')}
+    ${groupedTableHtml(ranked.map(s => ({ s, id: s.id })), 4, ({ s, rank }) => { const o = sum[s.id]; return `<tr class="${s.id === 'random' ? 'base' : ''}"><td class="sname"><span class="arena-rank">${rank}</span>${s.name}</td><td>${o.n}</td><td>${o.total}</td><td>${o.ge2}</td></tr>`; })}
     </tbody></table></div>
     <div class="small-print astats-note">期數是已經開獎的天數；總命中是這些天中到的顆數加總；至少2顆是中 2 顆或更多的天數。</div>
     <h2 style="margin:14px 0 6px">各中幾顆的天數</h2>
     <div class="tablewrap"><table class="astats-table"><thead><tr><th>策略</th><th>0顆</th><th>1顆</th><th>2顆</th><th>3顆以上</th></tr></thead><tbody>
-    ${ranked.map(s => { const o = sum[s.id]; return `<tr class="${s.id === 'random' ? 'base' : ''}"><td class="sname">${s.name}</td><td>${o.d0}</td><td>${o.d1}</td><td>${o.d2}</td><td>${o.d3}</td></tr>`; }).join('')}
+    ${groupedTableHtml(ranked.map(s => ({ s, id: s.id })), 5, ({ s, rank }) => { const o = sum[s.id]; return `<tr class="${s.id === 'random' ? 'base' : ''}"><td class="sname"><span class="arena-rank">${rank}</span>${s.name}</td><td>${o.d0}</td><td>${o.d1}</td><td>${o.d2}</td><td>${o.d3}</td></tr>`; })}
     </tbody></table></div>
     <div class="small-print astats-note">每一列是一個策略，數字是中 0 顆、1 顆、2 顆、或 3 顆以上的天數。</div></div>
   <div class="card"><h2>換成樂合彩會中幾注</h2>
@@ -851,7 +881,7 @@ function renderArenaStats() {
   <div class="card"><h2>模擬損益</h2>
     <div class="small-print">假設每天把每個策略的 4 碼都買二合、三合、四合（一天 ${L.money(ap.costPerDraw)}），看累計是賺還是賠。點下面的策略可以顯示或隱藏。</div>
     ${G.lineChart({ series, labels: ap.dates.map(shortDate), zeroLine: true, digits: 0 })}
-    ${G.legend(A.ARENA.map(s => ({ id: s.id, name: s.name, color: colorOf(s.id) })), hiddenLh, 'chart-lh')}
+    ${groupedLegendHtml(hiddenLh, 'chart-lh')}
     <div class="small-print astats-note">這張圖只是模擬每天都買的話會怎樣，不是你真的花的錢。</div></div>
   <div class="card"><h2>中了 0、1、或 2 顆之後，下一期怎樣</h2>
     ${nextHitTable('這期中 0 顆之後', nextRows, 'after0')}
@@ -1065,7 +1095,7 @@ function renderLehe() {
   <div class="card"><h2>下一期：${fmtDate(next)}</h2>
     <div class="row"><button class="primary grow" data-act="lh-new">✍️ 自選號碼</button></div>
     <div class="small-print" style="margin-top:8px">或從擂台策略帶入這期的 4 碼：</div>
-    ${arenaEn ? `<div class="row" style="margin-top:4px">${A.ARENA.map(s => `<button class="small" data-act="lh-arena" data-id="${s.id}">${s.name}</button>`).join('')}</div>` : '<div class="small-print">擂台這期的選號還沒建立。</div>'}</div>
+    ${arenaEn ? groupedButtonsHtml(A.ARENA.filter(s => arenaEn.picks?.[s.id]), s => `<button class="small" data-act="lh-arena" data-id="${s.id}">${s.name}</button>`) : '<div class="small-print">擂台這期的選號還沒建立。</div>'}</div>
   ${(() => {
     const auto = ent.filter(e => e.drawDate === next && e.source === 'sug_b' && e.server);
     if (!auto.length) return '';
@@ -1092,11 +1122,11 @@ function renderLehe() {
     <div class="small-print">命中率包含有買與沒買的已開獎紀錄；花費與獎金只算有買的。理論機率：二合 10/741、三合 10/9139、四合 5/82251。期望值：每注 25 元平均只拿回約 ${(H.P_HIT[2] * st.prizes[2] / st.price * 100).toFixed(0)}%（二合）／${(H.P_HIT[3] * st.prizes[3] / st.price * 100).toFixed(0)}%（三合）／${(H.P_HIT[4] * st.prizes[4] / st.price * 100).toFixed(0)}%（四合）。</div></div>
   <div class="card"><h2>📈 你的樂合彩累計損益</h2>${(() => { const pl = H.plSeries(ent, drawMap, st); return pl.dates.length ? `<div class="small-print">只算「有買」且已開獎的紀錄，共 ${pl.dates.length} 期。</div>` + G.lineChart({ series: [{ id: 'me', name: '我', color: '#4363d8', values: pl.values, bold: true }], labels: pl.dates.map(shortDate), zeroLine: true, digits: 0 }) : '<div class="small-print">還沒有「有買」且已開獎的樂合彩紀錄。</div>'; })()}</div>
   ${settled.length ? (() => { const ap = H.arenaPLSeries(settled, A.ARENA_IDS, st); const series = A.ARENA.filter(s => !hiddenLh.has(s.id)).map(s => ({ id: s.id, name: s.name, color: colorOf(s.id), values: ap.byId[s.id], bold: s.id === 'random', dash: s.kind === 'original' }));
-    return `<div class="card"><h2>📈 擂台策略模擬樂合損益</h2><div class="small-print">假設每期把每個策略的 4 碼包二合＋三合＋四合（11 注，每期 ${L.money(ap.costPerDraw)}），累計淨損益。純模擬。</div>${G.lineChart({ series, labels: ap.dates.map(shortDate), zeroLine: true, digits: 0 })}${G.legend(A.ARENA.map(s => ({ id: s.id, name: s.name, color: colorOf(s.id) })), hiddenLh, 'chart-lh')}</div>`; })() : ''}
+    return `<div class="card"><h2>📈 擂台策略模擬樂合損益</h2><div class="small-print">假設每期把每個策略的 4 碼包二合＋三合＋四合（11 注，每期 ${L.money(ap.costPerDraw)}），累計淨損益。純模擬。</div>${G.lineChart({ series, labels: ap.dates.map(shortDate), zeroLine: true, digits: 0 })}${groupedLegendHtml(hiddenLh, 'chart-lh')}</div>`; })() : ''}
   <div class="card"><h2>擂台策略換成樂合彩會怎樣</h2>
     <div class="small-print">用擂台已開獎的即時紀錄（共 ${settled.length} 期），把每個策略的 4 碼當成二合 6 注／三合 4 注／四合 1 注，算各會中幾注。純屬模擬，不花錢。</div>
     <div class="tablewrap"><table><thead><tr><th>策略</th><th>期數</th><th>二合中</th><th>三合中</th><th>四合中</th></tr></thead><tbody>
-    ${A.ARENA.map(s => ({ s, o: al[s.id] })).sort((a, b) => b.o[2] - a.o[2]).map(({ s, o }) => `<tr class="${s.id === 'random' ? 'base' : ''}"><td class="sname">${s.name}</td><td>${o.draws}</td><td>${o[2]}</td><td>${o[3]}</td><td>${o[4]}</td></tr>`).join('')}
+    ${groupedTableHtml(A.ARENA.map(s => ({ s, id: s.id, o: al[s.id] })).filter(x => x.o).sort((a, b) => b.o[2] - a.o[2]), 5, ({ s, o, rank }) => `<tr class="${s.id === 'random' ? 'base' : ''}"><td class="sname"><span class="arena-rank">${rank}</span>${s.name}</td><td>${o.draws}</td><td>${o[2]}</td><td>${o[3]}</td><td>${o[4]}</td></tr>`)}
     <tr class="base"><td><b>理論期望</b></td><td>${settled.length}</td><td>${(H.EXPECT4[2] * settled.length).toFixed(2)}</td><td>${(H.EXPECT4[3] * settled.length).toFixed(3)}</td><td>${(H.EXPECT4[4] * settled.length).toFixed(4)}</td></tr></tbody></table></div>
     <div class="small-print">期數少時差異幾乎全是運氣；開獎彼此獨立，沒有策略能提高中獎機率。</div></div>
   <div class="card"><h2>紀錄</h2>${list.length ? '' : '<div class="muted">還沒有樂合彩紀錄。</div>'}</div>
@@ -1147,6 +1177,11 @@ async function loadTrack(force = false) {
   trackData = T.mergeManual(trackBase, manual);
   trackLoading = false; if (tab === 'track' || tab === 'arena' || tab === 'astats' || tab === 'today' || tab === 'records') render();
   if (removed.length) toast(`自動資料已有第 ${removed.join('、')} 期，自己補的已收掉`);
+}
+async function kmReady() {
+  if (trackData) return;
+  if (!trackLoading) await loadTrack();
+  for (let i = 0; i < 40 && !trackData; i++) await new Promise(r => setTimeout(r, 50));
 }
 /** 預設要補的期別：最近一期已開獎的下一期；若已經有了就再往後一期 */
 function tkNextIssue() {
