@@ -1,7 +1,7 @@
 // 伺服器端擂台選號：用與 App 相同的 js/arena.js，為「下一期」鎖定全部策略（含「你的策略」8 個、2 個投票衍生策略、刪去＋隨機）的 4 碼，追加到 data/arena_picks.json。
 // 只產生下一期（不回補過去）；已存在的日期絕不覆寫；20:30 以後不產生當期。
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { makeEntry, entryCounts, appendOriginal, appendExtra, appendKill } from '../js/arena.js';
+import { makeEntry, entryCounts, appendOriginal, appendExtra, appendKill, KILL_IDS } from '../js/arena.js';
 import { nextDrawDate, buildDrawMap, drawsChrono } from '../js/logic.js';
 const root = new URL('../', import.meta.url);
 const read = f => JSON.parse(readFileSync(new URL(f, root), 'utf8'));
@@ -28,7 +28,7 @@ if (old) {
   }
   if (await appendKill(old, chrono, kmByIssue, now)) {
     changed = true;
-    console.log('appended killrand', date, JSON.stringify(old.picks.killrand));
+    console.log('appended kill', date, JSON.stringify(Object.fromEntries(KILL_IDS.map(id => [id, old.picks[id]]))));
   }
   if (changed) {
     file.updated = now.toISOString();
