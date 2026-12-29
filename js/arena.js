@@ -41,19 +41,13 @@ export const KILL_IDS = KILL.map(s => s.id);
 /** 衍生策略：不計入重複號、殺牌票數、今日重點 */
 export const SKIP_VOTE_IDS = [...EXTRA_IDS, ...KILL_IDS];
 export const ARENA_IDS = ARENA.map(s => s.id);
+/** 擂台原本畫面用的 22 個策略；刪去法另外放在「刪去法」分頁。 */
+export const CORE_IDS = ARENA_IDS.filter(id => !KILL_IDS.includes(id));
+export const CORE = ARENA.filter(s => !KILL_IDS.includes(s.id));
 export const nameOf = id => ARENA.find(s => s.id === id)?.name ?? id;
-export const ARENA_GROUPS = [
-  { id: 'baseline', name: '基準線' },
-  { id: 'new', name: '新策略' },
-  { id: 'original', name: '原版' },
-  { id: 'extra', name: '實驗' },
-  { id: 'kill', name: '刪去法' },
-];
-export const groupOf = id => ARENA.find(s => s.id === id)?.group ?? '';
-export const kindLabel = kind => ({ baseline: '基準', original: '原版', extra: '實驗', kill: '刪去', new: '新' }[kind] || '新');
-/** 依分類切開清單，空分類略過。items 維持傳入順序。 */
-export function groupedArena(items = ARENA) {
-  return ARENA_GROUPS.map(g => ({ ...g, items: items.filter(s => (s.group || groupOf(s.id)) === g.id) })).filter(g => g.items.length);
+/** 拿掉刪去法後的命中分布，讓即時排行／回測維持原本 22 個策略。 */
+export function coreDist(dist = {}) {
+  return Object.fromEntries(Object.entries(dist).filter(([id]) => !KILL_IDS.includes(id)));
 }
 
 // ---------- 確定性隨機：同一天、同一策略、同一份歷史 → 永遠同一組 ----------
@@ -510,7 +504,7 @@ export function weekChampion(entries, drawMap, days = CHAMP_DAYS) {
     .sort((a, b) => (a.drawDate < b.drawDate ? -1 : 1));
   const recent = done.slice(-days);
   if (!recent.length) return null;
-  const ids = ARENA_IDS.filter(id => recent.every(e => countedIds(e).includes(id)));
+  const ids = CORE_IDS.filter(id => recent.every(e => countedIds(e).includes(id)));
   if (!ids.length) return null;
   const rows = ids.map(id => {
     let total = 0, pairDays = 0, allTotal = 0;
