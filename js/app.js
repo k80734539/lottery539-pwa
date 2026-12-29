@@ -138,7 +138,8 @@ async function mergeServerArena() {
         let next = le;
         if (A.origCounts(se) && !A.origCounts(le)) next = { ...next, picks: { ...next.picks, ...se.picks }, origLockedAt: se.origLockedAt, origFp: se.origFp, origHistCount: se.origHistCount };
         if (A.extraCounts(se) && !A.extraCounts(next)) next = { ...next, picks: { ...next.picks, ...Object.fromEntries(A.EXTRA_IDS.map(id => [id, se.picks[id]])) } };
-        if (A.killCounts(se) && !A.killCounts(next)) next = { ...next, picks: { ...next.picks, ...Object.fromEntries(A.KILL_IDS.map(id => [id, se.picks[id]])) } };
+        const addKill = Object.fromEntries(A.KILL_IDS.filter(id => A.validNumbers4(se.picks?.[id]) && !A.validNumbers4(next.picks?.[id])).map(id => [id, se.picks[id]]));
+        if (Object.keys(addKill).length) next = { ...next, picks: { ...next.picks, ...addKill } };
         if (next !== le) { S.state.arena.entries[i] = next; changed = true; }
       }
     }
@@ -698,44 +699,62 @@ function championCard(date, localEntry) {
     ${ch.ids.map(one).join('')}
     <div class="alert info" style="margin-top:8px">一天 150 元（6 組二合）${se || !e ? '' : '・這是這台裝置自己選的號，伺服器還沒鎖定'}</div></div>`;
 }
+function killSummaryRowsHtml(rows) {
+  return rows.map(r => `<tr><td class="sname">${r.name}</td><td>${r.n ? r.mean.toFixed(2) : '—'}</td><td>${r.dist[0]}</td><td>${r.dist[1]}</td><td>${r.dist[2]}</td><td>${r.dist[3] + r.dist[4]}</td><td>${r.pairHits}注</td><td>${r.tripHits}注</td></tr>`).join('');
+}
 function renderKillTab() {
   if (!trackData && !trackLoading) loadTrack();
   const date = L.nextDrawDate();
   const e = S.state.arena.entries.find(x => x.drawDate === date);
-  const picks = e?.picks?.killrand;
   const todayDraw = e && drawMap.get(date);
   const kill = e?.picks ? killOf(date, e.picks) : null;
   const killAll = kill?.all || [];
-  const todayHits = picks && todayDraw ? picks.filter(n => todayDraw.numbers.includes(n)) : [];
-  const { settled } = arenaSettled();
-  const rows = settled.filter(st => st.picks?.killrand && st.hits.killrand !== undefined);
-  const n = rows.length;
-  const total = rows.reduce((a, st) => a + st.hits.killrand, 0);
-  const mean = n ? (total / n).toFixed(2) : '—';
-  const hit3 = rows.filter(st => st.hits.killrand === 3).length;
-  const hit4 = rows.filter(st => st.hits.killrand === 4).length;
-  const todayCard = picks ? `<div class="card">
-      <div class="row between"><span class="sname">${fmtDate(date)}</span><span class="tag ok">已自動鎖定</span></div>
-      <div class="small-print">先拿掉當天合併殺牌的號碼，再從剩下的號碼抽 4 碼。</div>
-      <div class="pickcard"><div class="row between"><span class="sname">刪去＋隨機</span><button class="small" data-act="acopy" data-id="killrand">📋 複製</button></div>
-      ${strategyBallsHtml(picks, { small: true, hit: todayHits, kill: killAll })}
-      <div class="small-print kill-overlap-legend">${todayDraw ? KILL_OVERLAP_LEGEND_SETTLED : KILL_OVERLAP_LEGEND}</div></div>
+  const todayKillList = e ? A.KILL.filter(s => A.validNumbers4(e.picks?.[s.id])) : [];
+  const todayCard = todayKillList.length ? `<div class="card" id="kill-today-card">
+      <div class="row between"><span class="sname">${fmtDate(date)}（${todayKillList.length} 種刪去法）</span><span class="tag ok">已自動鎖定</span></div>
+      <div class="small-print">先拿掉當天合併殺牌（共 ${killAll.length} 顆），再各自用不同規則從剩下號碼挑 4 碼。</div>
+      ${todayKillList.map(s => {
+        const p = e.picks[s.id];
+        const hit = todayDraw ? p.filter(n => todayDraw.numbers.includes(n)) : [];
+        return `<div class="pickcard"><div class="row between"><span class="sname">${s.name}</span><button class="small" data-act="acopy" data-id="${s.id}">📋 複製</button></div>
+          <div class="small-print">${s.desc}</div>
+          ${strategyBallsHtml(p, { small: true, hit, kill: killAll })}</div>`;
+      }).join('')}
+      <div class="small-print kill-overlap-legend">${todayDraw ? KILL_OVERLAP_LEGEND_SETTLED : KILL_OVERLAP_LEGEND}</div>
       <div class="kill-row"><div class="kill-label">今天拿掉的殺牌（${killAll.length} 顆）</div>${killBallsHtml(killAll, todayDraw ? todayDraw.numbers : null)}</div>
-    </div>` : '<div class="card muted">正在建立今天的刪去＋隨機…</div>';
-  const hist = rows.length ? rows.map((st, i) => {
+    </div>` : '<div class="card muted">正在建立今天的刪去法選號…</div>';
+
+  const { settled } = arenaSettled();
+  const liveSum = A.hitSummary(settled, A.KILL_IDS);
+  const hasLive = A.KILL_IDS.some(id => liveSum[id]?.n > 0);
+  const liveTable = hasLive ? `<div class="tablewrap"><table class="astats-table"><thead><tr><th>策略</th><th>期數</th><th>平均命中</th><th>中2顆</th><th>中3顆+</th></tr></thead><tbody>
+      ${A.KILL.map(s => { const o = liveSum[s.id]; return `<tr><td class="sname">${s.name}</td><td>${o.n}</td><td>${o.n ? (o.total / o.n).toFixed(2) : '—'}</td><td>${o.d2}</td><td>${o.d3}</td></tr>`; }).join('')}
+    </tbody></table></div>` : '<div class="small-print">開獎之後，這裡會自動累積每天鎖定的刪去法實戰戰績。</div>';
+
+  const src = serverArena.length ? serverArena : S.state.arena.entries.filter(x => x.source === 'server');
+  const replay = A.killReplayStats(src, drawMap, drawChrono, kmPickMap());
+  const replayCard = replay.days ? `<div class="card" id="kill-replay-card"><h2>✂️ 刪去法 5 策略比較（近 ${replay.days} 期）</h2>
+      <div class="small-print">用伺服器過去 ${replay.days} 期已鎖定的殺牌規則回推 5 種刪去法表現，依平均命中由高到低排。</div>
+      <div class="tablewrap"><table class="astats-table"><thead><tr><th>策略</th><th>平均命中</th><th>0顆</th><th>1顆</th><th>2顆</th><th>3顆+</th><th>二合</th><th>三合</th></tr></thead><tbody>${killSummaryRowsHtml(replay.rows)}</tbody></table></div>
+    </div>` : '';
+
+  const histRows = settled.filter(st => A.KILL_IDS.some(id => st.hits[id] !== undefined));
+  const hist = histRows.length ? histRows.map((st, i) => {
     const dayKill = killOf(st.date, st.picks).all;
-    return `<details class="card"${i === 0 ? ' open' : ''}><summary><b>${fmtDate(st.date)}</b>${i === 0 ? '（最近一期）' : ''} <span class="tag ${st.hits.killrand >= 2 ? 'ok' : ''}">中 ${st.hits.killrand} 顆</span></summary>
+    const ids = A.KILL.filter(s => st.hits[s.id] !== undefined);
+    const best = Math.max(...ids.map(s => st.hits[s.id]));
+    return `<details class="card"${i === 0 ? ' open' : ''}><summary><b>${fmtDate(st.date)}</b>${i === 0 ? '（最近一期）' : ''} <span class="tag ${best >= 2 ? 'ok' : ''}">最佳中 ${best} 顆</span></summary>
       <div class="row" style="margin:6px 0"><span class="small-print">開獎</span>${balls(st.draw.numbers, { small: true, draw: true })}</div>
-      ${strategyBallsHtml(st.picks.killrand, { small: true, hit: st.picks.killrand.filter(n => st.draw.numbers.includes(n)), kill: dayKill })}
+      ${ids.map(s => `<div class="pickcard"><div class="row between"><span class="sname">${s.name}</span><span class="tag ${st.hits[s.id] >= 2 ? 'ok' : ''}">中 ${st.hits[s.id]} 顆</span></div>
+        ${strategyBallsHtml(st.picks[s.id], { small: true, hit: st.picks[s.id].filter(n => st.draw.numbers.includes(n)), kill: dayKill })}</div>`).join('')}
       <div class="small-print kill-overlap-legend">${KILL_OVERLAP_LEGEND_SETTLED}</div>
       <div class="kill-row"><div class="kill-label">這期拿掉的殺牌（${dayKill.length} 顆）</div>${killBallsHtml(dayKill, st.draw.numbers)}</div>
     </details>`;
-  }).join('') : '<div class="card muted">還沒有已開獎的刪去＋隨機紀錄。開獎之後，這裡會自動出現每天的選號與命中。</div>';
+  }).join('') : '';
+
   return `${todayCard}
-    <div class="card"><h2>刪去＋隨機戰績</h2>
-      <div class="tiles"><div class="tile">已開獎期數<b>${n}</b></div><div class="tile">平均中幾顆<b>${mean}</b></div>
-      <div class="tile">中 3 顆<b>${hit3}</b></div><div class="tile">中 4 顆<b>${hit4}</b></div></div>
-    </div>
+    <div class="card" id="kill-live-card"><h2>刪去法實戰戰績</h2>${liveTable}</div>
+    ${replayCard}
     ${hist}`;
 }
 function renderArena() {
@@ -798,6 +817,8 @@ function renderArena() {
         <div class="alert ${verdict.kind === 'diff' ? 'warn' : 'info'}">${verdict.text}</div>
         <div class="small-print">表中 0–4 顆為該策略各命中顆數的期數；「理論隨機」列為期望次數。z 為平均命中相對 ${A.MEAN4.toFixed(4)} 的標準分數；校正 p 為對 ${ev.m} 項檢定（${ev.rows.length} 策略 × z 檢定＋卡方）做 Holm 校正後的最小 p 值，&lt;0.05 才算顯著。在這個樣本數與校正下，只有平均命中差距超過約 ±${ev.detect.toFixed(3)} 顆（約 ${(ev.detect / A.MEAN4 * 100).toFixed(0)}%）才有 80% 機會被偵測到。${ev.rows.some(r => r.pZ < 0.05 || (r.pChi !== null && r.pChi < 0.05)) ? '<br>⚠️ 有策略的「未校正」p 值低於 0.05，但這是同時測很多個策略時預期會出現的偶然（假陽性），校正後就不顯著了。' : ''}</div></div>
         ${btLeaderCard(arenaBt)}
+        ${btVoteTierCard(arenaBt)}
+        ${btKillCard(arenaBt)}
         <div class="card"><div class="row"><button class="grow" data-act="abt">🔄 重新計算（結果相同，可重現）</button></div></div>`;
     }
   }
@@ -909,10 +930,19 @@ function focusStatsCard() {
     <details class="kill-hist-more"><summary>看每期今日重點對獎紀錄（最近 ${recent.length} 期）</summary>${histHtml}</details>
   </div>`;
 }
-function killStatsCard() {
-  if (!trackData && !trackLoading) loadTrack();
-  const src = serverArena.length ? serverArena : S.state.arena.entries.filter(x => x.source === 'server');
-  const st = A.killStats(src, drawMap, kmPickMap());
+function voteTierTableHtml(vt) {
+  if (!vt || !vt.days) return '<div class="small-print">還沒有已開獎的紀錄。</div>';
+  const pct = v => (v === null || v === undefined ? '—' : v.toFixed(1) + '%');
+  const valid = vt.rows.filter(r => r.total > 0);
+  const bestHit = valid.length ? valid.reduce((a, b) => (b.hitPct > a.hitPct ? b : a)) : null;
+  const bestMiss = valid.length ? valid.reduce((a, b) => (b.missPct > a.missPct ? b : a)) : null;
+  const body = vt.rows.map(r => `<tr><td class="sname">${r.label}</td><td>${r.avg.toFixed(1)}</td><td>${r.hit}/${r.total}</td><td><b>${pct(r.hitPct)}</b></td><td>${pct(r.missPct)}</td></tr>`).join('');
+  const note = bestHit && bestMiss
+    ? `<div class="small-print astats-note">開出率最高：<b>${bestHit.label}（${pct(bestHit.hitPct)}）</b>；沒開率最高：<b>${bestMiss.label}（${pct(bestMiss.missPct)}）</b>。</div>`
+    : '';
+  return `<div class="tablewrap"><table class="astats-table"><thead><tr><th>得票</th><th>平均顆數</th><th>開出／總數</th><th>開出率</th><th>沒開率</th></tr></thead><tbody>${body}</tbody></table></div>${note}`;
+}
+function killStatsTableHtml(st) {
   const rows = [
     ['上期開過', st.prev],
     ['擂台 0 票', st.zero],
@@ -921,8 +951,49 @@ function killStatsCard() {
   ];
   const pct = v => (v === null || v === undefined ? '—' : v.toFixed(1) + '%');
   const body = rows.map(([name, r]) => `<tr><td class="sname">${name}</td><td>${r.n}</td><td>${r.n ? r.avg.toFixed(1) : '—'}</td><td>${pct(r.missPct)}</td><td>${r.n ? `${r.cleanN}（${r.cleanPct.toFixed(0)}%）` : '—'}</td></tr>`).join('');
+  return `<div class="tablewrap"><table class="astats-table"><thead><tr><th>規則</th><th>期數</th><th>平均顆數</th><th>沒開率</th><th>全殺中</th></tr></thead><tbody>${body}</tbody></table></div>`;
+}
+function btVoteTierCard(bt) {
+  const vt = bt?.voteTiers;
+  if (!vt || !vt.days) return '';
+  return `<div class="card" id="bt-vote-tiers"><h2>📊 擂台票數 vs 開出率（歷史回測）</h2>
+    <div class="small-print">統計全部 ${vt.days.toLocaleString()} 期，各得票層級的開出率與沒開率。</div>
+    ${voteTierTableHtml(vt)}</div>`;
+}
+function btKillCard(bt) {
+  if (!bt?.killStats) return '';
+  const rows = A.KILL.map(s => {
+    const d = bt.dist?.[s.id] || [0, 0, 0, 0, 0];
+    const n = d.reduce((a, b) => a + b, 0);
+    const total = d.reduce((a, c, k) => a + c * k, 0);
+    return {
+      id: s.id, name: s.name, n, total, mean: n ? total / n : 0, dist: d,
+      ge2: d[2] + d[3] + d[4],
+      pairHits: d[2] * 1 + d[3] * 3 + d[4] * 6,
+      tripHits: d[3] * 1 + d[4] * 4,
+    };
+  }).sort((a, b) => (b.mean - a.mean) || (b.ge2 - a.ge2) || (A.KILL_IDS.indexOf(a.id) - A.KILL_IDS.indexOf(b.id)));
+  return `<div class="card" id="bt-kill-stats"><h2>🚫 殺牌準度統計（歷史回測）</h2>
+    <div class="small-print">統計全部 ${bt.evaluated.toLocaleString()} 期的殺牌沒開率與全殺中次數。</div>
+    ${killStatsTableHtml(bt.killStats)}
+    <h2 style="margin:14px 0 6px">✂️ 刪去法 5 策略（歷史回測）</h2>
+    <div class="small-print">先拿掉當期合併殺牌，再各自用不同規則挑 4 碼（共 ${bt.evaluated.toLocaleString()} 期）。</div>
+    <div class="tablewrap"><table class="astats-table"><thead><tr><th>策略</th><th>平均命中</th><th>0顆</th><th>1顆</th><th>2顆</th><th>3顆+</th><th>二合</th><th>三合</th></tr></thead><tbody>${killSummaryRowsHtml(rows)}</tbody></table></div>
+  </div>`;
+}
+function voteTierCard() {
+  const src = serverArena.length ? serverArena : S.state.arena.entries.filter(x => x.source === 'server');
+  const vt = A.voteTierStats(src, drawMap);
+  return `<div class="card" id="vote-tier-stats"><h2>📊 擂台票數 vs 開出率</h2>
+    <div class="small-print">統計伺服器鎖定、已開獎共 ${vt.days} 期，看號碼被幾個策略選到時最容易開、或最不容易開。</div>
+    ${voteTierTableHtml(vt)}</div>`;
+}
+function killStatsCard() {
+  if (!trackData && !trackLoading) loadTrack();
+  const src = serverArena.length ? serverArena : S.state.arena.entries.filter(x => x.source === 'server');
+  const st = A.killStats(src, drawMap, kmPickMap());
   return `<div class="card"><h2>殺牌準度統計</h2>
-    <div class="tablewrap"><table class="astats-table"><thead><tr><th>規則</th><th>期數</th><th>平均顆數</th><th>沒開率</th><th>全殺中</th></tr></thead><tbody>${body}</tbody></table></div>
+    ${killStatsTableHtml(st)}
     <div class="small-print astats-note">沒開率是這些殺牌號碼裡，開獎沒開出來的比例。全殺中是整期殺的號碼一顆都沒開出來。</div></div>`;
 }
 function killHistoryCard() {
@@ -946,7 +1017,7 @@ function renderArenaStats() {
     <div class="small-print" style="font-size:13px">這裡整理「擂台」已經開獎的選號。數字跟擂台頁的即時排行用同一批紀錄。每期每個策略選 4 碼，看中了幾顆開獎號碼。</div>
     <div class="tiles" style="margin-top:8px"><div class="tile">已開獎期數<b>${settled.length}</b></div><div class="tile">策略數<b>${ranked.length || A.CORE.length}</b></div></div></div>`;
   if (!settled.length) {
-    view.innerHTML = `${NOTICE}${intro}${championStatsCard()}${focusStatsCard()}${killStatsCard()}${killHistoryCard()}<div class="card muted">還沒有已開獎的擂台紀錄。開獎之後，這裡會自動出現統計。</div>`;
+    view.innerHTML = `${NOTICE}${intro}${championStatsCard()}${focusStatsCard()}${voteTierCard()}${killStatsCard()}${killHistoryCard()}<div class="card muted">還沒有已開獎的擂台紀錄。開獎之後，這裡會自動出現統計。</div>`;
     return;
   }
   const al = H.arenaLehe(settled, A.CORE_IDS);
@@ -960,6 +1031,7 @@ function renderArenaStats() {
   view.innerHTML = `${NOTICE}${intro}
   ${championStatsCard()}
   ${focusStatsCard()}
+  ${voteTierCard()}
   ${killStatsCard()}
   ${killHistoryCard()}
   <div class="card"><h2>每個策略中了幾顆</h2>

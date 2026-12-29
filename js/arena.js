@@ -32,9 +32,13 @@ export const EXTRA = [
 ];
 for (const s of EXTRA) ARENA.push(s);
 export const EXTRA_IDS = EXTRA.map(s => s.id);
-/** 刪去法：先拿掉當天合併殺牌，再從剩下號碼抽 4 碼。不計入投票／殺牌／今日重點。 */
+/** 刪去法：先拿掉當天合併殺牌，再從剩下號碼挑 4 碼。不計入投票／殺牌／今日重點。 */
 export const KILL = [
-  { id: 'killrand', name: '刪去＋隨機', kind: 'kill', group: 'kill', desc: '先拿掉當天合併殺牌的號碼，再從剩下的號碼隨機抽 4 碼' },
+  { id: 'killrand', name: '刪去＋隨機', kind: 'kill', group: 'kill', desc: '先拿掉當天合併殺牌，再從剩下號碼隨機抽 4 碼' },
+  { id: 'killvote', name: '刪去＋高票', kind: 'kill', group: 'kill', desc: '先拿掉當天合併殺牌，再從剩下號碼挑擂台得票最高的 4 碼' },
+  { id: 'killhot', name: '刪去＋近期熱號', kind: 'kill', group: 'kill', desc: '先拿掉當天合併殺牌，再從剩下號碼挑近 30 期最常開的 4 碼' },
+  { id: 'killcold', name: '刪去＋遺漏回補', kind: 'kill', group: 'kill', desc: '先拿掉當天合併殺牌，再從剩下號碼挑最久沒開的 4 碼' },
+  { id: 'killnear', name: '刪去＋上期鄰號', kind: 'kill', group: 'kill', desc: '先拿掉當天合併殺牌，優先從上期 ±1 鄰號裡挑擂台高票 4 碼' },
 ];
 for (const s of KILL) ARENA.push(s);
 export const KILL_IDS = KILL.map(s => s.id);
@@ -182,7 +186,7 @@ export function pickAll(past, date, ctx = {}) {
   }
   Object.assign(out, pickOriginal(past, date));
   Object.assign(out, pickExtra(past, out));
-  out.killrand = pickKillRand(past, date, out, ctx.kmPicks);
+  Object.assign(out, pickKillAll(past, date, out, ctx.kmPicks));
   return out;
 }
 /** 原本 12 個策略各投 1 票（同一策略重複號碼只算一次）。 */
@@ -233,6 +237,37 @@ export function pickKillRand(past, date, picks, kmPicks = null) {
   const rng = mulberry32(seedFor(date, 'killrand'));
   if (pool.length < PICK_N) pool = pool.concat(shuffle([...kill], rng));
   return sortNum(shuffle(pool, rng).slice(0, PICK_N));
+}
+/** 刪去法 5 策略：先拿掉當天合併殺牌，再各自用不同規則從剩下號碼挑 4 碼。 */
+export function pickKillAll(past, date, picks, kmPicks = null) {
+  const prev = past.length ? past[past.length - 1] : [];
+  const kill = new Set(killPicks(picks, prev, kmPicks).all);
+  const pool = ALL.filter(n => !kill.has(n));
+  const counts = pickCounts(picks || {});
+  const votes = new Array(40).fill(0);
+  for (let n = 1; n <= 39; n++) votes[n] = counts[n] || 0;
+  const f30 = freqOf(past, 30);
+  const omit = omissionOf(past);
+  const take = (primary, score) => {
+    const chosen = rankScoreThenSmall(primary, score).slice(0, PICK_N);
+    if (chosen.length < PICK_N) {
+      const restPool = pool.filter(n => !chosen.includes(n));
+      chosen.push(...rankScoreThenSmall(restPool, score).slice(0, PICK_N - chosen.length));
+    }
+    if (chosen.length < PICK_N) {
+      const restAll = ALL.filter(n => !chosen.includes(n));
+      chosen.push(...rankScoreThenSmall(restAll, score).slice(0, PICK_N - chosen.length));
+    }
+    return sortNum(chosen);
+  };
+  const neigh = pool.filter(n => prev.some(x => Math.abs(x - n) === 1));
+  return {
+    killrand: pickKillRand(past, date, picks, kmPicks),
+    killvote: take(pool, votes),
+    killhot: take(pool, f30),
+    killcold: take(pool, omit),
+    killnear: take(neigh, votes),
+  };
 }
 /** 從開獎資料與 KM 對照表組出 pickAll 需要的殺牌上下文。 */
 export function killPickCtx(date, chrono, kmByIssue = {}) {
@@ -384,16 +419,25 @@ export function backtestArena(chrono, warm = WARMUP, kmByIssue = {}) {
   const recentHits = []; // 滑動視窗（近 CHAMP_DAYS 期各 CORE_IDS 命中）
   const champAcc = emptyChampionAcc();
   const focusAcc = emptyFocusAcc();
+  const voteAcc = emptyVoteTierAcc();
+  const killAcc = { prev: emptyKillAcc(), zero: emptyKillAcc(), kmOverlap: emptyKillAcc(), all: emptyKillAcc() };
   for (let i = warm; i < nums.length; i++) {
-    const picks = pickAll(nums.slice(0, i), chrono[i].date, killPickCtx(chrono[i].date, chrono, kmByIssue));
+    const ctx = killPickCtx(chrono[i].date, chrono, kmByIssue);
+    const picks = pickAll(nums.slice(0, i), chrono[i].date, ctx);
     const draw = nums[i];
     // 1. 依開獎前已知的近 CHAMP_DAYS 期成績決定本期冠軍（零未來資料）
     if (recentHits.length >= CHAMP_DAYS) {
       const champIds = rankChampionIds(CORE_IDS, recentHits, cum);
       addChampionDay(champAcc, champIds, picks, draw);
     }
-    // 2. 今日重點（前 3 高票）
+    // 2. 今日重點（前 3 高票）、票數分層、殺牌準度
     addFocusDay(focusAcc, focusCard(picks, draw));
+    addVoteTierDay(voteAcc, picks, draw);
+    const kp = killPicks(picks, i > 0 ? nums[i - 1] : [], ctx.kmPicks);
+    if (i > 0) addKillAcc(killAcc.prev, kp.prev, draw);
+    addKillAcc(killAcc.zero, kp.zero, draw);
+    if (kp.kmReady) addKillAcc(killAcc.kmOverlap, kp.kmOverlap, draw);
+    addKillAcc(killAcc.all, kp.all, draw);
     // 3. 更新各策略命中與滑動視窗
     const dayHit = {};
     for (const id of ARENA_IDS) {
@@ -412,6 +456,13 @@ export function backtestArena(chrono, warm = WARMUP, kmByIssue = {}) {
     from: chrono[warm]?.date, to: chrono[chrono.length - 1]?.date,
     champion: finishChampionAcc(champAcc),
     focus: finishFocusAcc(focusAcc),
+    voteTiers: finishVoteTierAcc(voteAcc),
+    killStats: {
+      prev: finishKillAcc(killAcc.prev),
+      zero: finishKillAcc(killAcc.zero),
+      kmOverlap: finishKillAcc(killAcc.kmOverlap),
+      all: finishKillAcc(killAcc.all),
+    },
   };
 }
 
@@ -427,7 +478,7 @@ export function origCounts(e) {
 export function extraCounts(e) {
   return !!e?.picks && EXTRA_IDS.every(id => validNumbers4(e.picks[id]));
 }
-/** 這筆紀錄「刪去法」是否有效 */
+/** 這筆紀錄「刪去法」是否全部齊全 */
 export function killCounts(e) {
   return !!e?.picks && KILL_IDS.every(id => validNumbers4(e.picks[id]));
 }
@@ -436,7 +487,7 @@ export function countedIds(e) {
   if (!entryCounts(e)) return [];
   const ids = origCounts(e) ? [...BASE_IDS, ...ORIG_IDS] : [...BASE_IDS];
   if (extraCounts(e)) ids.push(...EXTRA_IDS);
-  if (killCounts(e)) ids.push(...KILL_IDS);
+  for (const id of KILL_IDS) if (validNumbers4(e.picks?.[id])) ids.push(id);
   return ids;
 }
 /** 舊紀錄補上兩個衍生策略：不改原本選號、鎖定時間與指紋。票數用該筆已鎖定的原本 12 策略。 */
@@ -446,14 +497,18 @@ export async function appendExtra(entry, chrono) {
   Object.assign(entry.picks, pickExtra(past.map(d => d.numbers), entry.picks));
   return extraCounts(entry);
 }
-/** 尚未開獎的鎖定紀錄補上刪去法：不改原本選號、鎖定時間與指紋。已開獎的舊日期不回補。 */
+/** 尚未開獎的鎖定紀錄補上缺漏的刪去法策略：不改原本選號、鎖定時間與指紋。已開獎的舊日期不回補。 */
 export async function appendKill(entry, chrono, kmByIssue = {}, now = new Date()) {
   if (!entry?.picks || killCounts(entry) || !BASE_IDS.every(id => validNumbers4(entry.picks[id]))) return false;
   if (!(now < cutoffInstant(entry.drawDate))) return false;
   const past = (chrono || []).filter(d => d.date < entry.drawDate);
   const ctx = killPickCtx(entry.drawDate, chrono, kmByIssue);
-  entry.picks.killrand = pickKillRand(past.map(d => d.numbers), entry.drawDate, entry.picks, ctx.kmPicks);
-  return killCounts(entry);
+  const kp = pickKillAll(past.map(d => d.numbers), entry.drawDate, entry.picks, ctx.kmPicks);
+  let changed = false;
+  for (const id of KILL_IDS) {
+    if (!validNumbers4(entry.picks[id])) { entry.picks[id] = kp[id]; changed = true; }
+  }
+  return changed;
 }
 /** 舊紀錄（只有 12 個策略）在開獎日 20:30 前補上「你的策略」：不改動原本的選號與指紋，另存補上時間與指紋。 */
 export async function appendOriginal(entry, chrono, now = new Date()) {
@@ -917,3 +972,86 @@ export function nextHitAfter(settled, ids = ARENA_IDS) {
   }
   return out;
 }
+
+// ---------- 擂台票數分層（0票／1票／2票／3票／4票／5+票） ----------
+const VOTE_MAX_TIER = 5;
+function emptyVoteTierAcc() {
+  return { days: 0, buckets: Array.from({ length: VOTE_MAX_TIER + 1 }, () => ({ total: 0, hit: 0 })) };
+}
+function addVoteTierDay(acc, picks, drawNums) {
+  const counts = pickCounts(picks || {});
+  const drawn = new Set(drawNums || []);
+  acc.days++;
+  for (let n = 1; n <= 39; n++) {
+    const t = Math.min(VOTE_MAX_TIER, counts[n] || 0);
+    acc.buckets[t].total++;
+    if (drawn.has(n)) acc.buckets[t].hit++;
+  }
+}
+function finishVoteTierAcc(acc) {
+  const rows = acc.buckets.map((b, tier) => ({
+    tier,
+    label: tier === VOTE_MAX_TIER ? `${VOTE_MAX_TIER}+ 票` : `${tier} 票`,
+    total: b.total,
+    hit: b.hit,
+    avg: acc.days ? b.total / acc.days : 0,
+    hitPct: b.total ? b.hit / b.total * 100 : null,
+    missPct: b.total ? (b.total - b.hit) / b.total * 100 : null,
+  }));
+  return { days: acc.days, rows };
+}
+
+/**
+ * 伺服器鎖定且已開獎的擂台紀錄：各票數層級（0～5+票）的平均顆數、開出率與沒開率。
+ */
+export function voteTierStats(entries, drawMap) {
+  const acc = emptyVoteTierAcc();
+  for (const e of entries || []) {
+    if (!e || !entryCounts(e)) continue;
+    const draw = drawMap instanceof Map ? drawMap.get(e.drawDate) : drawMap?.[e.drawDate];
+    if (!draw?.numbers) continue;
+    addVoteTierDay(acc, e.picks, draw.numbers);
+  }
+  return finishVoteTierAcc(acc);
+}
+
+/**
+ * 唯讀回推：用過去已鎖定、已開獎的伺服器紀錄，對 5 個刪去法策略做同樣規則的模擬對獎（不改寫任何紀錄）。
+ */
+export function killReplayStats(entries, drawMap, chrono, kmByIssue = {}) {
+  const dist = Object.fromEntries(KILL_IDS.map(id => [id, [0, 0, 0, 0, 0]]));
+  const done = (entries || []).filter(e => e && entryCounts(e) && (drawMap instanceof Map ? drawMap.get(e.drawDate) : drawMap?.[e.drawDate]))
+    .sort((a, b) => (a.drawDate < b.drawDate ? -1 : 1));
+  const list = Array.isArray(chrono) ? chrono : [];
+  for (const e of done) {
+    const draw = drawMap instanceof Map ? drawMap.get(e.drawDate) : drawMap?.[e.drawDate];
+    const past = list.filter(d => d.date < e.drawDate).map(d => d.numbers);
+    const issue = draw.issue || issueOnDate(e.drawDate, drawMap);
+    const km = kmPicksOf(issue, kmByIssue);
+    const kp = pickKillAll(past, e.drawDate, e.picks, km);
+    for (const id of KILL_IDS) {
+      const nums = validNumbers4(e.picks?.[id]) ? e.picks[id] : kp[id];
+      const h = hits(nums, draw.numbers);
+      dist[id][h]++;
+    }
+  }
+  const rows = KILL.map(s => {
+    const d = dist[s.id];
+    const n = d.reduce((a, b) => a + b, 0);
+    const total = d.reduce((a, c, k) => a + c * k, 0);
+    return {
+      id: s.id,
+      name: s.name,
+      n,
+      total,
+      mean: n ? total / n : 0,
+      dist: d,
+      ge2: d[2] + d[3] + d[4],
+      pairHits: d[2] * 1 + d[3] * 3 + d[4] * 6,
+      tripHits: d[3] * 1 + d[4] * 4,
+      quadHits: d[4],
+    };
+  }).sort((a, b) => (b.mean - a.mean) || (b.ge2 - a.ge2) || (KILL_IDS.indexOf(a.id) - KILL_IDS.indexOf(b.id)));
+  return { days: done.length, dist, rows };
+}
+
