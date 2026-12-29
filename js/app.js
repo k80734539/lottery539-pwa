@@ -797,6 +797,7 @@ function renderArena() {
         ${arenaChart(arenaBt.curve.dates, arenaBt.curve.byId, hiddenBt, 'chart-bt', `回測 ${arenaBt.evaluated.toLocaleString()} 期，每點是到該期為止的平均命中。`).replace(/^<div class="card">/, '<div>')}
         <div class="alert ${verdict.kind === 'diff' ? 'warn' : 'info'}">${verdict.text}</div>
         <div class="small-print">表中 0–4 顆為該策略各命中顆數的期數；「理論隨機」列為期望次數。z 為平均命中相對 ${A.MEAN4.toFixed(4)} 的標準分數；校正 p 為對 ${ev.m} 項檢定（${ev.rows.length} 策略 × z 檢定＋卡方）做 Holm 校正後的最小 p 值，&lt;0.05 才算顯著。在這個樣本數與校正下，只有平均命中差距超過約 ±${ev.detect.toFixed(3)} 顆（約 ${(ev.detect / A.MEAN4 * 100).toFixed(0)}%）才有 80% 機會被偵測到。${ev.rows.some(r => r.pZ < 0.05 || (r.pChi !== null && r.pChi < 0.05)) ? '<br>⚠️ 有策略的「未校正」p 值低於 0.05，但這是同時測很多個策略時預期會出現的偶然（假陽性），校正後就不顯著了。' : ''}</div></div>
+        ${btLeaderCard(arenaBt)}
         <div class="card"><div class="row"><button class="grow" data-act="abt">🔄 重新計算（結果相同，可重現）</button></div></div>`;
     }
   }
@@ -829,6 +830,84 @@ function nextHitTable(title, rows, key) {
   }).join('');
   return `<h2 style="margin:12px 0 6px">${title}</h2>
     <div class="tablewrap"><table class="astats-table"><thead><tr><th>策略</th><th>次數</th><th>下期0</th><th>下期1</th><th>下期2+</th></tr></thead><tbody>${body}</tbody></table></div>`;
+}
+function signedMoney(n) { return (n > 0 ? '+' : '') + L.money(n); }
+function btLeaderCard(bt) {
+  const ch = bt?.champion, fc = bt?.focus;
+  if (!ch && !fc) return '';
+  const chRow = ch ? `<tr><td class="sname">🏆 近${A.CHAMP_DAYS}期冠軍（4碼）</td><td>${ch.days}期${ch.sets !== ch.days ? `/${ch.sets}組` : ''}</td><td>${ch.mean.toFixed(3)}</td><td>${ch.dist[0]}</td><td>${ch.dist[1]}</td><td>${ch.dist[2]}</td><td>${ch.dist[3] + ch.dist[4]}</td><td>${ch.pairHits}注</td><td>${ch.tripHits}注</td></tr>` : '';
+  const fcRow = fc ? `<tr><td class="sname">🎯 今日重點（前3碼）</td><td>${fc.days}期</td><td>${fc.mean.toFixed(3)}</td><td>${fc.dist[0]}</td><td>${fc.dist[1]}</td><td>${fc.dist[2]}</td><td>${fc.dist[3]}</td><td>${fc.pairHits}次</td><td>${fc.tripHits}次</td></tr>` : '';
+  return `<div class="card"><h2>🏆 近 ${A.CHAMP_DAYS} 期冠軍 &amp; 今日重點（歷史回測）</h2>
+    <div class="small-print">每一期只用開獎前已知的成績挑出近 ${A.CHAMP_DAYS} 期冠軍與今日重點，對照實際開獎。</div>
+    <div class="tablewrap"><table class="astats-table"><thead><tr><th>項目</th><th>期數</th><th>平均命中</th><th>0顆</th><th>1顆</th><th>2顆</th><th>3顆+</th><th>二合</th><th>三合</th></tr></thead><tbody>${chRow}${fcRow}</tbody></table></div>
+    ${ch && ch.sets ? `<div class="small-print astats-note">🏆 近 ${A.CHAMP_DAYS} 期冠軍模擬 6 注二合（NT$150／組）：投入 ${L.money(ch.pairCost)}、獎金 ${L.money(ch.pairWin)}、淨損益 <b class="${ch.pairNet >= 0 ? 'pos' : 'neg'}">${signedMoney(ch.pairNet)}</b>。</div>` : ''}
+    ${fc && fc.days ? `<div class="small-print astats-note">🎯 今日重點模擬二合 1 注（NT$25／期）：投入 ${L.money(fc.pairCost)}、獎金 ${L.money(fc.pairWin)}（<b class="${fc.pairNet >= 0 ? 'pos' : 'neg'}">${signedMoney(fc.pairNet)}</b>）；三合 1 注（NT$25／期）：投入 ${L.money(fc.tripCost)}、獎金 ${L.money(fc.tripWin)}（<b class="${fc.tripNet >= 0 ? 'pos' : 'neg'}">${signedMoney(fc.tripNet)}</b>）。</div>` : ''}
+  </div>`;
+}
+function championStatsCard() {
+  if (!trackData && !trackLoading) loadTrack();
+  const src = serverArena.length ? serverArena : S.state.arena.entries.filter(x => x.source === 'server');
+  const ch = A.championHistory(src, drawMap, { settings: H.DEFAULT_SETTINGS });
+  if (!ch.days) {
+    return `<div class="card" id="champ-stats"><h2>🏆 近 ${A.CHAMP_DAYS} 期冠軍戰績</h2>
+      <div class="small-print">只算伺服器鎖定、已開獎的紀錄。累積滿 ${A.CHAMP_DAYS} 期暖身後就會開始追蹤（目前已累積 ${ch.totalSettled} 期）。</div></div>`;
+  }
+  const recent = ch.rows.slice(0, 15);
+  const histHtml = recent.map(row => {
+    const dayKill = killOf(row.date, row.picks).all;
+    const itemHtml = row.items.map(it => `<div class="pickcard">
+      <div class="row between"><span class="sname">${A.nameOf(it.id)}</span>
+        <span class="tag ${it.hits >= 2 ? 'ok' : ''}">中 ${it.hits} 顆${it.pairHits ? `・二合×${it.pairHits}` : ''}${it.tripHits ? `・三合×${it.tripHits}` : ''}</span></div>
+      ${strategyBallsHtml(it.picks, { small: true, hit: it.hitNumbers, kill: dayKill })}</div>`).join('');
+    return `<div class="kill-hist-item">
+      <div class="kill-hist-title">${fmtDate(row.date)}${row.issue ? ' 第 ' + row.issue + ' 期' : ''}</div>
+      <div class="row" style="margin:4px 0"><span class="small-print">開獎</span>${balls(row.draw, { small: true, draw: true })}</div>
+      ${itemHtml}</div>`;
+  }).join('');
+  return `<div class="card" id="champ-stats"><h2>🏆 近 ${A.CHAMP_DAYS} 期冠軍戰績</h2>
+    <div class="small-print">每天照當下「近 ${A.CHAMP_DAYS} 期冠軍」的 4 碼對獎（扣掉前 ${A.CHAMP_DAYS} 期暖身，只算伺服器鎖定紀錄）。</div>
+    <div class="tiles" style="margin-top:8px">
+      <div class="tile">統計期數<b>${ch.days} 期${ch.sets !== ch.days ? `（${ch.sets} 組）` : ''}</b></div>
+      <div class="tile">平均中幾顆<b>${ch.mean.toFixed(2)} 顆</b></div>
+      <div class="tile">二合中獎<b>${ch.pairHits} 注</b></div>
+      <div class="tile">模擬二合淨損益<b class="${ch.pairNet >= 0 ? 'pos' : 'neg'}">${signedMoney(ch.pairNet)}</b></div>
+    </div>
+    <div class="small-print astats-note">共中 ${ch.totalHits} 顆（0顆 ${ch.dist[0]}、1顆 ${ch.dist[1]}、2顆 ${ch.dist[2]}、3顆 ${ch.dist[3]}、4顆 ${ch.dist[4]} 組；中 2 顆以上 ${ch.ge2} 組${ch.tripHits ? `、三合 ${ch.tripHits} 注` : ''}${ch.quadHits ? `、四合 ${ch.quadHits} 注` : ''}）。</div>
+    <div class="small-print astats-note">模擬每組買 6 注二合（NT$150）：投入 ${L.money(ch.pairCost)}、獎金 ${L.money(ch.pairWin)}。</div>
+    <details class="kill-hist-more"><summary>看每期冠軍對獎紀錄（最近 ${recent.length} 期）</summary><div class="small-print kill-overlap-legend">${KILL_OVERLAP_LEGEND_SETTLED}</div>${histHtml}</details>
+  </div>`;
+}
+function focusStatsCard() {
+  const src = serverArena.length ? serverArena : S.state.arena.entries.filter(x => x.source === 'server');
+  const fc = A.focusHistory(src, drawMap, { settings: H.DEFAULT_SETTINGS });
+  if (!fc.days) {
+    return `<div class="card" id="focus-stats"><h2>🎯 今日重點戰績</h2>
+      <div class="small-print">還沒有已開獎的伺服器鎖定紀錄。</div></div>`;
+  }
+  const recent = fc.rows.slice(0, 15);
+  const histHtml = recent.map(row => {
+    const tagCls = row.pairHit || row.tripHit ? 'ok' : '';
+    const extra = row.tripHit ? '・🎉三合' : row.pairHit ? '・二合中' : '';
+    return `<div class="kill-hist-item">
+      <div class="row between"><span class="kill-hist-title" style="margin:0">${fmtDate(row.date)}${row.issue ? ' 第 ' + row.issue + ' 期' : ''}</span>
+        <span class="tag ${tagCls}">中 ${row.hits} 顆${extra}</span></div>
+      <div class="row" style="margin:6px 0 4px"><span class="small-print">開獎</span>${balls(row.draw, { small: true, draw: true })}</div>
+      <div class="row"><span class="small-print">前3高票</span>${balls(row.top.map(x => x.n), { small: true, hit: row.top.filter(x => x.hit).map(x => x.n) })}</div>
+    </div>`;
+  }).join('');
+  return `<div class="card" id="focus-stats"><h2>🎯 今日重點戰績</h2>
+    <div class="small-print">每天照「今日重點」得票最高前 3 碼對獎（前 2 碼＝二合、前 3 碼＝三合，只算伺服器鎖定紀錄）。</div>
+    <div class="tiles" style="margin-top:8px">
+      <div class="tile">統計期數<b>${fc.days} 期</b></div>
+      <div class="tile">平均中幾顆<b>${fc.mean.toFixed(2)} 顆</b></div>
+      <div class="tile">二合中<b>${fc.pairHits} 次</b></div>
+      <div class="tile">三合中<b>${fc.tripHits} 次</b></div>
+    </div>
+    <div class="small-print astats-note">共中 ${fc.totalHits} 顆（0顆 ${fc.dist[0]}、1顆 ${fc.dist[1]}、2顆 ${fc.dist[2]}、3顆 ${fc.dist[3]} 期）。</div>
+    <div class="small-print astats-note">模擬二合 1 注（NT$25／期）：投入 ${L.money(fc.pairCost)}、獎金 ${L.money(fc.pairWin)}（<b class="${fc.pairNet >= 0 ? 'pos' : 'neg'}">${signedMoney(fc.pairNet)}</b>）。</div>
+    <div class="small-print astats-note">模擬三合 1 注（NT$25／期）：投入 ${L.money(fc.tripCost)}、獎金 ${L.money(fc.tripWin)}（<b class="${fc.tripNet >= 0 ? 'pos' : 'neg'}">${signedMoney(fc.tripNet)}</b>）。</div>
+    <details class="kill-hist-more"><summary>看每期今日重點對獎紀錄（最近 ${recent.length} 期）</summary>${histHtml}</details>
+  </div>`;
 }
 function killStatsCard() {
   if (!trackData && !trackLoading) loadTrack();
@@ -867,7 +946,7 @@ function renderArenaStats() {
     <div class="small-print" style="font-size:13px">這裡整理「擂台」已經開獎的選號。數字跟擂台頁的即時排行用同一批紀錄。每期每個策略選 4 碼，看中了幾顆開獎號碼。</div>
     <div class="tiles" style="margin-top:8px"><div class="tile">已開獎期數<b>${settled.length}</b></div><div class="tile">策略數<b>${ranked.length || A.CORE.length}</b></div></div></div>`;
   if (!settled.length) {
-    view.innerHTML = `${NOTICE}${intro}${killStatsCard()}${killHistoryCard()}<div class="card muted">還沒有已開獎的擂台紀錄。開獎之後，這裡會自動出現統計。</div>`;
+    view.innerHTML = `${NOTICE}${intro}${championStatsCard()}${focusStatsCard()}${killStatsCard()}${killHistoryCard()}<div class="card muted">還沒有已開獎的擂台紀錄。開獎之後，這裡會自動出現統計。</div>`;
     return;
   }
   const al = H.arenaLehe(settled, A.CORE_IDS);
@@ -879,6 +958,8 @@ function renderArenaStats() {
   const ap = H.arenaPLSeries(settled, A.CORE_IDS, H.DEFAULT_SETTINGS);
   const series = A.CORE.filter(s => !hiddenLh.has(s.id)).map(s => ({ id: s.id, name: s.name, color: colorOf(s.id), values: ap.byId[s.id], bold: s.id === 'random', dash: s.kind === 'original' }));
   view.innerHTML = `${NOTICE}${intro}
+  ${championStatsCard()}
+  ${focusStatsCard()}
   ${killStatsCard()}
   ${killHistoryCard()}
   <div class="card"><h2>每個策略中了幾顆</h2>

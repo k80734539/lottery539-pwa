@@ -576,3 +576,72 @@ console.log('extra strategies ok');
 }
 console.log('kill rand ok');
 
+// ---------- 近 7 期冠軍 & 今日重點戰績 ----------
+{
+  const entries = rd('arena_picks.json').entries;
+  const settledCount = entries.filter(e => A.entryCounts(e) && map.get(e.drawDate)).length;
+  const ch = A.championHistory(entries, map);
+  assert.equal(ch.totalSettled, settledCount);
+  assert.equal(ch.days, settledCount - A.CHAMP_DAYS);
+  assert.equal(ch.rows.length, ch.days);
+  assert.ok(ch.sets >= ch.days);
+  assert.equal(ch.dist.reduce((a, b) => a + b, 0), ch.sets);
+  assert.equal(ch.ge2, ch.dist[2] + ch.dist[3] + ch.dist[4]);
+  assert.equal(ch.pairCost, ch.sets * 150);
+  assert.equal(ch.pairWin, ch.pairHits * 1125);
+  assert.equal(ch.pairNet, ch.pairWin - ch.pairCost);
+  // 由新到舊排序，且 12/10 應為雙冠軍（o_hot、o_random）
+  for (let i = 1; i < ch.rows.length; i++) assert.ok(ch.rows[i - 1].date > ch.rows[i].date);
+  const r10 = ch.rows.find(r => r.date === '2026-12-10');
+  assert.ok(r10 && r10.items.length === 2);
+  // 暖身不足 7 期時不產出戰績列
+  const short = A.championHistory(entries.slice(0, 5), map);
+  assert.equal(short.days, 0);
+  assert.equal(short.rows.length, 0);
+
+  const fc = A.focusHistory(entries, map);
+  assert.equal(fc.days, settledCount);
+  assert.equal(fc.rows.length, settledCount);
+  assert.equal(fc.dist.reduce((a, b) => a + b, 0), fc.days);
+  assert.equal(fc.pairCost, fc.pairDays * 25);
+  assert.equal(fc.pairWin, fc.pairHits * 1125);
+  assert.equal(fc.tripCost, fc.tripDays * 25);
+  assert.equal(fc.tripWin, fc.tripHits * 11250);
+  assert.equal(fc.totalNet, fc.pairNet + fc.tripNet);
+  for (let i = 1; i < fc.rows.length; i++) assert.ok(fc.rows[i - 1].date > fc.rows[i].date);
+}
+// 回測內建的 champion / focus 與 championHistory / focusHistory 結果一致（零未來資料洩漏）
+{
+  const sub = chrono.slice(0, 60);
+  const bt = A.backtestArena(sub, 30);
+  assert.equal(bt.focus.days, 30);
+  assert.equal(bt.champion.days, 30 - A.CHAMP_DAYS);
+  const synEntries = [];
+  const synMap = new Map();
+  for (let i = 30; i < sub.length; i++) {
+    const d = sub[i];
+    synMap.set(d.date, d);
+    synEntries.push({
+      drawDate: d.date,
+      lockedAt: `${d.date}T10:00:00+08:00`,
+      picks: A.pickAll(sub.slice(0, i).map(x => x.numbers), d.date),
+    });
+  }
+  const ch = A.championHistory(synEntries, synMap);
+  const fc = A.focusHistory(synEntries, synMap);
+  assert.deepEqual(bt.champion, {
+    days: ch.days, sets: ch.sets, totalHits: ch.totalHits, mean: ch.mean, dist: ch.dist,
+    ge2: ch.ge2, pairHits: ch.pairHits, tripHits: ch.tripHits, quadHits: ch.quadHits,
+    pairCost: ch.pairCost, pairWin: ch.pairWin, pairNet: ch.pairNet,
+  });
+  assert.deepEqual(bt.focus, {
+    days: fc.days, totalHits: fc.totalHits, mean: fc.mean, dist: fc.dist,
+    pairDays: fc.pairDays, pairHits: fc.pairHits, tripDays: fc.tripDays, tripHits: fc.tripHits,
+    pairCost: fc.pairCost, pairWin: fc.pairWin, pairNet: fc.pairNet,
+    tripCost: fc.tripCost, tripWin: fc.tripWin, tripNet: fc.tripNet,
+    totalCost: fc.totalCost, totalWin: fc.totalWin, totalNet: fc.totalNet,
+  });
+}
+console.log('champion & focus stats ok');
+
+

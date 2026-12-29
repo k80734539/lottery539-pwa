@@ -381,13 +381,38 @@ export function backtestArena(chrono, warm = WARMUP, kmByIssue = {}) {
   const cum = Object.fromEntries(ARENA_IDS.map(id => [id, 0]));
   const curve = { dates: [], byId: Object.fromEntries(ARENA_IDS.map(id => [id, []])) }; // 累計平均命中（抽樣約 200 點）
   const step = Math.max(1, Math.ceil((nums.length - warm) / 200));
+  const recentHits = []; // 滑動視窗（近 CHAMP_DAYS 期各 CORE_IDS 命中）
+  const champAcc = emptyChampionAcc();
+  const focusAcc = emptyFocusAcc();
   for (let i = warm; i < nums.length; i++) {
     const picks = pickAll(nums.slice(0, i), chrono[i].date, killPickCtx(chrono[i].date, chrono, kmByIssue));
-    for (const id of ARENA_IDS) { const k = hits(picks[id], nums[i]); dist[id][k]++; cum[id] += k; }
+    const draw = nums[i];
+    // 1. 依開獎前已知的近 CHAMP_DAYS 期成績決定本期冠軍（零未來資料）
+    if (recentHits.length >= CHAMP_DAYS) {
+      const champIds = rankChampionIds(CORE_IDS, recentHits, cum);
+      addChampionDay(champAcc, champIds, picks, draw);
+    }
+    // 2. 今日重點（前 3 高票）
+    addFocusDay(focusAcc, focusCard(picks, draw));
+    // 3. 更新各策略命中與滑動視窗
+    const dayHit = {};
+    for (const id of ARENA_IDS) {
+      const k = hits(picks[id], draw);
+      dist[id][k]++;
+      cum[id] += k;
+      dayHit[id] = k;
+    }
+    recentHits.push(dayHit);
+    if (recentHits.length > CHAMP_DAYS) recentHits.shift();
     evaluated++;
     if ((i - warm) % step === 0 || i === nums.length - 1) { curve.dates.push(chrono[i].date); for (const id of ARENA_IDS) curve.byId[id].push(cum[id] / evaluated); }
   }
-  return { dist, evaluated, curve, total: nums.length, warm, from: chrono[warm]?.date, to: chrono[chrono.length - 1]?.date };
+  return {
+    dist, evaluated, curve, total: nums.length, warm,
+    from: chrono[warm]?.date, to: chrono[chrono.length - 1]?.date,
+    champion: finishChampionAcc(champAcc),
+    focus: finishFocusAcc(focusAcc),
+  };
 }
 
 // ---------- 前向（即時）追蹤 ----------
@@ -519,6 +544,165 @@ export function weekChampion(entries, drawMap, days = CHAMP_DAYS) {
   const top = rows[0];
   const champs = rows.filter(r => r.total === top.total && r.pairDays === top.pairDays && r.allTotal === top.allTotal).map(r => r.id);
   return { ids: champs, rows, dates: recent.map(e => e.drawDate) };
+}
+
+const LEHE_DEFAULT = { price: 25, prizes: { 2: 1125, 3: 11250, 4: 212500 } };
+
+function rankChampionIds(ids, recentHits, allTotalById) {
+  const rows = ids.map(id => {
+    let total = 0, pairDays = 0;
+    for (const h of recentHits) {
+      const k = h[id] || 0;
+      total += k;
+      if (k >= 2) pairDays++;
+    }
+    return { id, total, pairDays, allTotal: allTotalById[id] || 0 };
+  }).sort((a, b) => (b.total - a.total) || (b.pairDays - a.pairDays) || (b.allTotal - a.allTotal) || (ARENA_IDS.indexOf(a.id) - ARENA_IDS.indexOf(b.id)));
+  const top = rows[0];
+  return rows.filter(r => r.total === top.total && r.pairDays === top.pairDays && r.allTotal === top.allTotal).map(r => r.id);
+}
+function emptyChampionAcc() {
+  return { days: 0, sets: 0, totalHits: 0, dist: [0, 0, 0, 0, 0], pairHits: 0, tripHits: 0, quadHits: 0 };
+}
+function addChampionDay(acc, champIds, picks, drawNums) {
+  const drawn = new Set(drawNums);
+  const items = [];
+  for (const id of champIds || []) {
+    const p = picks?.[id];
+    if (!validNumbers4(p)) continue;
+    const hitNumbers = p.filter(n => drawn.has(n));
+    const h = hitNumbers.length;
+    const pairHits = C(h, 2), tripHits = C(h, 3), quadHits = C(h, 4);
+    acc.sets++;
+    acc.totalHits += h;
+    acc.dist[h]++;
+    acc.pairHits += pairHits;
+    acc.tripHits += tripHits;
+    acc.quadHits += quadHits;
+    items.push({ id, picks: p, hits: h, hitNumbers, pairHits, tripHits, quadHits });
+  }
+  if (items.length) acc.days++;
+  return items;
+}
+function finishChampionAcc(acc, settings = LEHE_DEFAULT) {
+  const price = settings?.price ?? LEHE_DEFAULT.price;
+  const prizes = settings?.prizes ?? LEHE_DEFAULT.prizes;
+  const ge2 = acc.dist[2] + acc.dist[3] + acc.dist[4];
+  const pairCost = acc.sets * 6 * price;
+  const pairWin = acc.pairHits * (prizes[2] || 0);
+  return {
+    days: acc.days,
+    sets: acc.sets,
+    totalHits: acc.totalHits,
+    mean: acc.sets ? acc.totalHits / acc.sets : 0,
+    dist: acc.dist.slice(),
+    ge2,
+    pairHits: acc.pairHits,
+    tripHits: acc.tripHits,
+    quadHits: acc.quadHits,
+    pairCost,
+    pairWin,
+    pairNet: pairWin - pairCost,
+  };
+}
+function emptyFocusAcc() {
+  return { days: 0, totalHits: 0, dist: [0, 0, 0, 0], pairDays: 0, pairHits: 0, tripDays: 0, tripHits: 0 };
+}
+function addFocusDay(acc, f) {
+  if (!f || !f.top?.length) return false;
+  acc.days++;
+  acc.totalHits += f.hits;
+  acc.dist[Math.min(3, Math.max(0, f.hits))]++;
+  if (f.pair.length === 2) { acc.pairDays++; if (f.pairHit) acc.pairHits++; }
+  if (f.trip.length === 3) { acc.tripDays++; if (f.tripHit) acc.tripHits++; }
+  return true;
+}
+function finishFocusAcc(acc, settings = LEHE_DEFAULT) {
+  const price = settings?.price ?? LEHE_DEFAULT.price;
+  const prizes = settings?.prizes ?? LEHE_DEFAULT.prizes;
+  const pairCost = acc.pairDays * price;
+  const pairWin = acc.pairHits * (prizes[2] || 0);
+  const tripCost = acc.tripDays * price;
+  const tripWin = acc.tripHits * (prizes[3] || 0);
+  const totalCost = pairCost + tripCost;
+  const totalWin = pairWin + tripWin;
+  return {
+    days: acc.days,
+    totalHits: acc.totalHits,
+    mean: acc.days ? acc.totalHits / acc.days : 0,
+    dist: acc.dist.slice(),
+    pairDays: acc.pairDays,
+    pairHits: acc.pairHits,
+    tripDays: acc.tripDays,
+    tripHits: acc.tripHits,
+    pairCost,
+    pairWin,
+    pairNet: pairWin - pairCost,
+    tripCost,
+    tripWin,
+    tripNet: tripWin - tripCost,
+    totalCost,
+    totalWin,
+    totalNet: totalWin - totalCost,
+  };
+}
+
+/**
+ * 追蹤「近 N 期冠軍」的實戰戰績：每一期只用該日以前的已開獎紀錄選出近 N 期冠軍，再用冠軍當期 4 碼對獎。
+ * 需累積滿 N 期暖身後才開始統計。回傳統計摘要與由新到舊的每期明細 rows。
+ */
+export function championHistory(entries, drawMap, { days = CHAMP_DAYS, settings = LEHE_DEFAULT } = {}) {
+  const done = (entries || []).filter(e => e && entryCounts(e) && drawMap.get(e.drawDate))
+    .sort((a, b) => (a.drawDate < b.drawDate ? -1 : 1));
+  const acc = emptyChampionAcc();
+  const rows = [];
+  for (let i = 0; i < done.length; i++) {
+    const ch = weekChampion(done.slice(0, i), drawMap, days);
+    if (!ch || ch.dates.length < days) continue;
+    const e = done[i];
+    const draw = drawMap.get(e.drawDate);
+    const items = addChampionDay(acc, ch.ids, e.picks, draw.numbers);
+    if (items.length) {
+      rows.push({
+        date: e.drawDate,
+        issue: String(draw.issue || ''),
+        draw: draw.numbers,
+        picks: e.picks,
+        items,
+      });
+    }
+  }
+  rows.reverse();
+  return { ...finishChampionAcc(acc, settings), windowDays: days, totalSettled: done.length, rows };
+}
+
+/**
+ * 追蹤「今日重點」（得票最高前 3 碼，組二合／三合）的實戰戰績。
+ * 回傳統計摘要與由新到舊的每期明細 rows。
+ */
+export function focusHistory(entries, drawMap, { settings = LEHE_DEFAULT } = {}) {
+  const done = (entries || []).filter(e => e && entryCounts(e) && drawMap.get(e.drawDate))
+    .sort((a, b) => (a.drawDate < b.drawDate ? -1 : 1));
+  const acc = emptyFocusAcc();
+  const rows = [];
+  for (const e of done) {
+    const draw = drawMap.get(e.drawDate);
+    const f = focusCard(e.picks, draw.numbers);
+    if (!addFocusDay(acc, f)) continue;
+    rows.push({
+      date: e.drawDate,
+      issue: String(draw.issue || ''),
+      draw: draw.numbers,
+      top: f.top,
+      pair: f.pair,
+      trip: f.trip,
+      hits: f.hits,
+      pairHit: !!f.pairHit,
+      tripHit: !!f.tripHit,
+    });
+  }
+  rows.reverse();
+  return { ...finishFocusAcc(acc, settings), rows };
 }
 
 /** 某個開獎日的下一個開獎日（週日不開獎）。 */
