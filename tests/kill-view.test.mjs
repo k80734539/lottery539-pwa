@@ -17,13 +17,15 @@ const prev = [4, 14, 15, 16, 17];
   const noKm = A.killPicks(picks, prev, null);
   assert.equal(noKm.kmReady, false);
   assert.equal(kmKillRowHtml(noKm, null), '');
-  const html = todayKillHtml(noKm, null, [8, 20]);
+  const html = todayKillHtml(noKm, null, [8, 20], { rates: { neighbor: { n: 17, hit: 7, rate: 7 / 17 }, balance: { n: 15, hit: 6, rate: 0.4 }, o_cooc: { n: 8, hit: 4, rate: 0.5 } } });
   assert.ok(html.includes('今日殺牌'));
   assert.ok(html.includes('上期開過'));
   assert.ok(html.includes('擂台 0 票'));
   assert.ok(html.includes('兩個短期趨勢都選'));
   assert.ok(html.includes('保牌（2 顆）'));
   assert.ok(html.includes(KEEP_OVERLAP_LEGEND));
+  assert.ok(html.includes('跟鄰號撞號'));
+  assert.ok(html.includes('顏色越深命中率越高'));
   assert.equal(html.includes('KM 與擂台撞號'), false);
   assert.equal(html.includes('KM 尚未報號'), false);
 }
@@ -67,7 +69,8 @@ const prev = [4, 14, 15, 16, 17];
   const src = fs.readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
   assert.equal(src.includes('KM 尚未報號'), false);
   assert.ok(src.includes('strategyBallsHtml'));
-  assert.ok(src.includes('KEEP_OVERLAP_LEGEND'));
+  assert.ok(src.includes('keepLegendLinesHtml'));
+  assert.ok(src.includes('keepRatesOf'));
   assert.ok(src.includes('killAllOf'));
   assert.ok(src.includes('keepAllOf'));
   assert.ok(src.includes('killLegendFor'));
@@ -81,7 +84,7 @@ const prev = [4, 14, 15, 16, 17];
   assert.ok(src.includes("balls(d.numbers, { small: true, draw: true })"));
   assert.ok(src.includes("balls(draw.numbers, { small: true, draw: true })"));
   const sw = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.ok(sw.includes("const VERSION = 'v37'"));
+  assert.ok(sw.includes("const VERSION = 'v38'"));
   assert.ok(sw.includes('js/kill-view.js'));
 }
 
@@ -109,11 +112,11 @@ const prev = [4, 14, 15, 16, 17];
 }
 
 {
-  const html = strategyBallsHtml([1, 4, 18, 22], { hit: [4, 22], kill: [1, 4], keep: [4, 18, 22] });
+  const html = strategyBallsHtml([1, 4, 18, 22], { hit: [4, 22], kill: [1, 4], keep: { 4: 4, 18: 1, 22: 3 } });
   assert.ok(html.includes('class="ball small kill">01</span>'));
-  assert.ok(html.includes('class="ball small hit kill keep">04</span>'));
-  assert.ok(html.includes('class="ball small keep">18</span>'));
-  assert.ok(html.includes('class="ball small hit keep">22</span>'));
+  assert.ok(html.includes('class="ball small hit kill keep k4">04</span>'));
+  assert.ok(html.includes('class="ball small keep k1">18</span>'));
+  assert.ok(html.includes('class="ball small hit keep k3">22</span>'));
 }
 
 {
@@ -123,6 +126,8 @@ const prev = [4, 14, 15, 16, 17];
   assert.ok(css.includes('.ball.keep{'));
   assert.ok(css.includes('.ball.hit.keep{'));
   assert.ok(css.includes('.ball.kill.keep{'));
+  assert.ok(css.includes('.ball.keep.k1{'));
+  assert.ok(css.includes('.ball.keep.k4{'));
 }
 
 {
@@ -133,17 +138,18 @@ const prev = [4, 14, 15, 16, 17];
   const km = A.kmPicksOf(issue, rd('k3km8000_picks.json').picks);
   const k = A.killPicks(e.picks, prevDraw?.numbers || [], km);
   const keep = A.keepPicks(e.picks);
+  const keepShades = A.keepShadesOnDate(e.drawDate, entries, map);
   const drawNums = map.get(e.drawDate)?.numbers || [];
   let overlap = 0, hitAndKill = 0;
   for (const nums of Object.values(e.picks)) {
-    const html = strategyBallsHtml(nums, { hit: nums.filter(n => drawNums.includes(n)), kill: k.all, keep });
+    const html = strategyBallsHtml(nums, { hit: nums.filter(n => drawNums.includes(n)), kill: k.all, keep: keepShades });
     for (const n of nums) {
       const label = String(n).padStart(2, '0');
       const onKill = k.all.includes(n);
-      const onKeep = keep.includes(n);
+      const keepLevel = keepShades[n] || 0;
       const hit = drawNums.includes(n);
       if (onKill) overlap++;
-      const cls = ballClassName({ small: true, hit, kill: onKill, keep: onKeep });
+      const cls = ballClassName({ small: true, hit, kill: onKill, keepLevel });
       assert.ok(html.includes(`class="${cls}">${label}</span>`), `${e.drawDate} ${label} 應為 ${cls}`);
       if (onKill && hit) hitAndKill++;
     }
@@ -156,15 +162,17 @@ const prev = [4, 14, 15, 16, 17];
   assert.equal(ballClassName({ small: true, kill: true }), 'ball small kill');
   assert.equal(ballClassName({ small: true, hit: true, kill: true }), 'ball small hit kill');
   assert.equal(ballClassName({ small: true, hit: true }), 'ball small hit');
-  assert.equal(ballClassName({ small: true, keep: true }), 'ball small keep');
-  assert.equal(ballClassName({ small: true, hit: true, keep: true }), 'ball small hit keep');
-  assert.equal(ballClassName({ small: true, kill: true, keep: true }), 'ball small kill keep');
-  assert.equal(ballClassName({ small: true, hit: true, kill: true, keep: true }), 'ball small hit kill keep');
+  assert.equal(ballClassName({ small: true, keep: true }), 'ball small keep k2');
+  assert.equal(ballClassName({ small: true, hit: true, keep: true }), 'ball small hit keep k2');
+  assert.equal(ballClassName({ small: true, kill: true, keep: true }), 'ball small kill keep k2');
+  assert.equal(ballClassName({ small: true, hit: true, kill: true, keep: true }), 'ball small hit kill keep k2');
+  assert.equal(ballClassName({ small: true, keepLevel: 4 }), 'ball small keep k4');
   assert.equal(ballClassName({ draw: true, small: true, kill: true, hit: true, keep: true }), 'ball small draw');
   assert.equal(ballClassName({ near: true, kill: true }), 'ball near kill');
   assert.ok(killLegendHtml(false).includes(KILL_OVERLAP_LEGEND));
   assert.ok(killLegendHtml(true).includes(KILL_OVERLAP_LEGEND_SETTLED));
   assert.ok(killLegendHtml(false).includes(KEEP_OVERLAP_LEGEND));
+  assert.ok(killLegendHtml(false, { neighbor: { n: 17, hit: 7, rate: 7 / 17 }, balance: { n: 15, hit: 6, rate: 0.4 }, o_cooc: { n: 8, hit: 4, rate: 0.5 } }).includes('顏色越深命中率越高'));
   assert.equal(KEEP_OVERLAP_LEGEND, '藍色：保牌，冷熱混合（原版）跟鄰號／區間均衡／共現模型（原版）撞號');
 }
 
@@ -196,9 +204,9 @@ const prev = [4, 14, 15, 16, 17];
       const cls = ballClassName({ kill: onKill, keep: onKeep });
       if (onKill) {
         todayOverlap++;
-        assert.equal(cls, onKeep ? 'ball kill keep' : 'ball kill');
+        assert.equal(cls, onKeep ? 'ball kill keep k2' : 'ball kill');
       } else if (onKeep) {
-        assert.equal(cls, 'ball keep');
+        assert.equal(cls, 'ball keep k2');
       } else {
         assert.equal(cls, 'ball');
       }

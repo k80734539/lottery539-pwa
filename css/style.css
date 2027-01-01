@@ -8,6 +8,22 @@
 :root[data-theme=dark]{
   --bg:#12141a;--card:#1c1f28;--text:#eceef4;--muted:#9aa1b2;--line:#2b3040;--accent:#6c8cff;--accent-t:#0b1020;
   --ok:#4cc38a;--warn:#f0a23a;--bad:#ff6b6b;--ball:#272c3b;--ball-t:#dfe5ff;--hit:#f5c542;--hit-t:#241a00;--near:#1b4332;--near-t:#b7f0c2;--keep:#1e3a6e;--keep-t:#d6e4ff;--keep-b:#6c8cff;--shadow:none}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .ball.keep.k1:not(.hit):not(.kill){background:#3d5278;color:#e8eeff;border-color:#8aa4e0}
+:root:not([data-theme=light]) .ball.keep.k2:not(.hit):not(.kill){background:#2c4578;color:#e8eeff;border-color:#7b98dc}
+:root:not([data-theme=light]) .ball.keep.k3:not(.hit):not(.kill){background:#1c3470;color:#fff;border-color:#6c8cff}
+:root:not([data-theme=light]) .ball.keep.k4:not(.hit):not(.kill){background:#10245c;color:#fff;border-color:#9cbcff}
+:root:not([data-theme=light]) .ball.hit.keep.k1,:root:not([data-theme=light]) .ball.kill.keep.k1,:root:not([data-theme=light]) .ball.hit.kill.keep.k1{border-color:#8aa4e0}
+:root:not([data-theme=light]) .ball.hit.keep.k2,:root:not([data-theme=light]) .ball.kill.keep.k2,:root:not([data-theme=light]) .ball.hit.kill.keep.k2{border-color:#7b98dc}
+:root:not([data-theme=light]) .ball.hit.keep.k3,:root:not([data-theme=light]) .ball.kill.keep.k3,:root:not([data-theme=light]) .ball.hit.kill.keep.k3{border-color:#6c8cff}
+:root:not([data-theme=light]) .ball.hit.keep.k4,:root:not([data-theme=light]) .ball.kill.keep.k4,:root:not([data-theme=light]) .ball.hit.kill.keep.k4{border-color:#9cbcff}}
+:root[data-theme=dark] .ball.keep.k1:not(.hit):not(.kill){background:#3d5278;color:#e8eeff;border-color:#8aa4e0}
+:root[data-theme=dark] .ball.keep.k2:not(.hit):not(.kill){background:#2c4578;color:#e8eeff;border-color:#7b98dc}
+:root[data-theme=dark] .ball.keep.k3:not(.hit):not(.kill){background:#1c3470;color:#fff;border-color:#6c8cff}
+:root[data-theme=dark] .ball.keep.k4:not(.hit):not(.kill){background:#10245c;color:#fff;border-color:#9cbcff}
+:root[data-theme=dark] .ball.hit.keep.k1,:root[data-theme=dark] .ball.kill.keep.k1,:root[data-theme=dark] .ball.hit.kill.keep.k1{border-color:#8aa4e0}
+:root[data-theme=dark] .ball.hit.keep.k2,:root[data-theme=dark] .ball.kill.keep.k2,:root[data-theme=dark] .ball.hit.kill.keep.k2{border-color:#7b98dc}
+:root[data-theme=dark] .ball.hit.keep.k3,:root[data-theme=dark] .ball.kill.keep.k3,:root[data-theme=dark] .ball.hit.kill.keep.k3{border-color:#6c8cff}
+:root[data-theme=dark] .ball.hit.keep.k4,:root[data-theme=dark] .ball.kill.keep.k4,:root[data-theme=dark] .ball.hit.kill.keep.k4{border-color:#9cbcff}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif}
 body{padding:0 max(14px,env(safe-area-inset-right)) calc(76px + env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left))}
@@ -41,9 +57,25 @@ label.field{display:block;margin:8px 0;font-size:14px}
 .ball.kill{background:var(--near);color:var(--near-t);border-color:var(--ok)}
 .ball.hit.kill{background:var(--hit);color:var(--hit-t);border-color:var(--ok)}
 .ball.keep{background:var(--keep);color:var(--keep-t);border-color:var(--keep-b)}
+.ball.keep.k1{background:#dbe7ff;color:#123a8a;border-color:#7aa2ff}
+.ball.keep.k2{background:#9fbeff;color:#0d2d73;border-color:#3d6fe0}
+.ball.keep.k3{background:#3d6fe0;color:#fff;border-color:#1a3fad}
+.ball.keep.k4{background:#1a3fad;color:#fff;border-color:#0d2470}
 .ball.hit.keep{background:var(--hit);color:var(--hit-t);border-color:var(--keep-b)}
+.ball.hit.keep.k1{border-color:#7aa2ff}
+.ball.hit.keep.k2{border-color:#3d6fe0}
+.ball.hit.keep.k3{border-color:#1a3fad}
+.ball.hit.keep.k4{border-color:#0d2470}
 .ball.kill.keep{background:var(--near);color:var(--near-t);border-color:var(--keep-b)}
+.ball.kill.keep.k1{border-color:#7aa2ff}
+.ball.kill.keep.k2{border-color:#3d6fe0}
+.ball.kill.keep.k3{border-color:#1a3fad}
+.ball.kill.keep.k4{border-color:#0d2470}
 .ball.hit.kill.keep{background:var(--hit);color:var(--hit-t);border-color:var(--keep-b);box-shadow:0 0 0 2px var(--ok)}
+.ball.hit.kill.keep.k1{border-color:#7aa2ff}
+.ball.hit.kill.keep.k2{border-color:#3d6fe0}
+.ball.hit.kill.keep.k3{border-color:#1a3fad}
+.ball.hit.kill.keep.k4{border-color:#0d2470}
 .ball.killed{background:var(--near);color:var(--near-t);border-color:var(--ok)}
 .ball.broke{background:color-mix(in srgb,var(--bad) 22%,var(--card));color:var(--bad);border-color:var(--bad)}
 .ball.near{background:var(--near);color:var(--near-t);border-color:var(--ok)}
