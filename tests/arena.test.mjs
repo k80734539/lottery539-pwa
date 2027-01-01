@@ -347,6 +347,30 @@ console.log('arena stats ok');
   assert.deepEqual(A.keepPicks({ o_hotcold: [4, 8, 12, 20], neighbor: [8, 9, 10, 11], balance: [1, 2, 3, 4], o_cooc: [20, 21, 22, 23] }), [4, 8, 20]);
   assert.deepEqual(A.keepPicks({ o_hotcold: [4, 8, 12, 20], neighbor: [1, 2, 3, 5] }), []);
   assert.deepEqual(A.keepPicks({}), []);
+  assert.deepEqual(A.keepPartnerOverlap({ o_hotcold: [4, 8, 12, 20], neighbor: [8, 9, 10, 11] }, 'neighbor'), [8]);
+  const rateEntries = [
+    { drawDate: '2026-11-02', lockedAt: '2026-11-02T08:00:00+08:00', picks: Object.fromEntries(A.ARENA_IDS.map(id => [id, id === 'o_hotcold' || id === 'neighbor' ? [1, 2, 3, 4] : [10, 11, 12, 13]])) },
+    { drawDate: '2026-11-03', lockedAt: '2026-11-03T08:00:00+08:00', picks: Object.fromEntries(A.ARENA_IDS.map(id => [id, id === 'o_hotcold' || id === 'balance' ? [5, 6, 7, 8] : [10, 11, 12, 13]])) },
+  ];
+  const rateMap = new Map([
+    ['2026-11-02', { date: '2026-11-02', issue: '115265', numbers: [1, 2, 9, 10, 11] }],
+    ['2026-11-03', { date: '2026-11-03', issue: '115266', numbers: [5, 20, 21, 22, 23] }],
+  ]);
+  const before3 = A.keepPartnerRates('2026-11-03', rateEntries, rateMap);
+  assert.equal(before3.neighbor.n, 4);
+  assert.equal(before3.neighbor.hit, 2);
+  assert.equal(before3.balance.n, 0);
+  const allRates = A.keepPartnerRates('', rateEntries, rateMap);
+  assert.equal(allRates.neighbor.n, 4);
+  assert.equal(allRates.balance.n, 4);
+  assert.equal(allRates.balance.hit, 1);
+  const shades = A.keepShadesOf({ o_hotcold: [5, 6, 7, 8], balance: [5, 6, 7, 8], neighbor: [1, 2, 3, 4], o_cooc: [30, 31, 32, 33] }, {
+    neighbor: { n: 10, hit: 2, rate: 0.2 },
+    balance: { n: 10, hit: 5, rate: 0.5 },
+    o_cooc: { n: 10, hit: 4, rate: 0.4 },
+  });
+  assert.equal(shades[5], 4);
+  assert.ok(A.keepRateLegendText(allRates).includes('顏色越深命中率越高'));
 
   const drawn = A.killOutcome([1, 4, 18], [4, 14, 15, 16, 17]);
   assert.deepEqual(drawn.broke, [4]);

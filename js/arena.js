@@ -884,6 +884,88 @@ export function keepAllOnDate(date, entries) {
   return keepPicks(e.picks);
 }
 
+export const KEEP_PARTNERS = [
+  { id: 'neighbor', name: '鄰號' },
+  { id: 'balance', name: '區間均衡' },
+  { id: 'o_cooc', name: '共現模型（原版）' },
+];
+
+/** 冷熱混合（原版）與某一個搭配策略都選到的號碼。 */
+export function keepPartnerOverlap(picks, partnerId) {
+  const base = new Set(uniqSort(picks?.o_hotcold));
+  return uniqSort(picks?.[partnerId]).filter(n => base.has(n));
+}
+
+/**
+ * 各搭配策略的保牌命中率。只算 beforeDate 之前、已鎖定且已開獎的紀錄；
+ * beforeDate 空白時用全部已開獎紀錄。
+ */
+export function keepPartnerRates(beforeDate, entries, drawMap) {
+  const acc = Object.fromEntries(KEEP_PARTNERS.map(p => [p.id, { n: 0, hit: 0 }]));
+  const dm = drawMap instanceof Map ? drawMap : new Map(Object.entries(drawMap || {}));
+  for (const e of entries || []) {
+    if (!e?.picks || !entryCounts(e)) continue;
+    if (beforeDate && !(e.drawDate < beforeDate)) continue;
+    const draw = dm.get(e.drawDate);
+    if (!draw?.numbers) continue;
+    const drawn = new Set(draw.numbers);
+    for (const p of KEEP_PARTNERS) {
+      const ov = keepPartnerOverlap(e.picks, p.id);
+      acc[p.id].n += ov.length;
+      acc[p.id].hit += ov.filter(n => drawn.has(n)).length;
+    }
+  }
+  const out = {};
+  for (const p of KEEP_PARTNERS) {
+    const { n, hit } = acc[p.id];
+    out[p.id] = { n, hit, rate: n ? hit / n : null };
+  }
+  return out;
+}
+
+/** 依當天三個搭配策略的命中率高低，排出 1～4 的藍色深淺（越高越深）。 */
+export function keepPartnerShadeLevels(rates = {}) {
+  const rows = KEEP_PARTNERS
+    .map(p => ({ id: p.id, n: rates[p.id]?.n || 0, rate: rates[p.id]?.rate }))
+    .filter(r => r.n > 0 && r.rate != null);
+  const uniq = [...new Set(rows.map(r => r.rate))].sort((a, b) => a - b);
+  const levelOf = rate => {
+    if (!uniq.length) return 1;
+    if (uniq.length === 1) return 2;
+    const i = uniq.indexOf(rate);
+    if (uniq.length === 2) return i === 0 ? 1 : 4;
+    return [1, 3, 4][i] || 1;
+  };
+  return Object.fromEntries(KEEP_PARTNERS.map(p => [p.id, rows.some(r => r.id === p.id) ? levelOf(rates[p.id].rate) : 1]));
+}
+
+/** 每顆保牌的藍色深淺：取它當天撞到的搭配策略裡，命中率最高的那一階。 */
+export function keepShadesOf(picks, rates) {
+  const levels = keepPartnerShadeLevels(rates);
+  const shades = {};
+  for (const n of keepPicks(picks)) {
+    let best = 1;
+    for (const p of KEEP_PARTNERS) {
+      if (!keepPartnerOverlap(picks, p.id).includes(n)) continue;
+      best = Math.max(best, levels[p.id] || 1);
+    }
+    shades[n] = best;
+  }
+  return shades;
+}
+
+export function keepRateLegendText(rates = {}) {
+  const pct = r => (r?.n ? `${Math.round(r.rate * 100)}%（${r.n}顆）` : '—');
+  return `跟鄰號撞號 ${pct(rates.neighbor)}、區間均衡 ${pct(rates.balance)}、共現模型（原版） ${pct(rates.o_cooc)}，顏色越深命中率越高`;
+}
+
+/** 該日保牌深淺。沒有擂台選號時回空物件。 */
+export function keepShadesOnDate(date, entries, drawMap) {
+  const e = (entries || []).find(x => x && x.drawDate === date && x.picks && Object.keys(x.picks).length);
+  if (!e) return {};
+  return keepShadesOf(e.picks, keepPartnerRates(date, entries, drawMap));
+}
+
 /** 開獎後：殺中（沒開）與破功（開出來）的號碼。 */
 export function killOutcome(nums, draw) {
   const list = uniqSort(nums);
@@ -969,6 +1051,8 @@ export function killHistory(entries, drawMap, kmByIssue = {}, limit = 10) {
       draw: nums,
       kill,
       keep: keepPicks(e.picks),
+      keepRates: keepPartnerRates(e.drawDate, entries, drawMap),
+      keepShades: keepShadesOf(e.picks, keepPartnerRates(e.drawDate, entries, drawMap)),
       outcomes: {
         prev: killOutcome(kill.prev, nums),
         zero: killOutcome(kill.zero, nums),
