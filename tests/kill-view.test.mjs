@@ -21,6 +21,7 @@ const prev = [4, 14, 15, 16, 17];
   assert.ok(html.includes('今日殺牌'));
   assert.ok(html.includes('上期開過'));
   assert.ok(html.includes('擂台 0 票'));
+  assert.ok(html.includes('兩個短期趨勢都選'));
   assert.equal(html.includes('KM 與擂台撞號'), false);
   assert.equal(html.includes('KM 尚未報號'), false);
 }
@@ -38,13 +39,15 @@ const prev = [4, 14, 15, 16, 17];
   const km = rd('k3km8000_picks.json').picks;
   const hist = A.killHistory(entries, map, km);
   const latest = hist[0];
-  assert.equal(latest.date, '2026-12-28');
-  assert.equal(latest.kill.kmReady, false);
+  const latestDraw = [...map.values()].filter(d => entries.some(e => e.drawDate === d.date)).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+  assert.equal(latest.date, latestDraw.date);
+  assert.equal(latest.kill.kmReady, !!A.kmPicksOf(latest.issue, km));
   const latestHtml = killHistBlockHtml(latest, { latest: true });
   assert.ok(latestHtml.includes('上一期殺牌'));
   assert.ok(latestHtml.includes('上期開過'));
   assert.ok(latestHtml.includes('擂台 0 票'));
-  assert.equal(latestHtml.includes('KM 與擂台撞號'), false);
+  assert.ok(latestHtml.includes('兩個短期趨勢都選'));
+  assert.equal(latestHtml.includes('KM 與擂台撞號'), latest.kill.kmReady);
   assert.equal(latestHtml.includes('KM 尚未報號'), false);
 
   const h24 = hist.find(h => h.date === '2026-12-24');
@@ -52,6 +55,7 @@ const prev = [4, 14, 15, 16, 17];
   const histHtml = killHistBlockHtml(h24);
   assert.ok(histHtml.includes('KM 與擂台撞號'));
   assert.ok(histHtml.includes(`（${h24.kill.kmOverlap.length} 顆）`));
+  assert.ok(histHtml.includes('兩個短期趨勢都選'));
   assert.equal(histHtml.includes('KM 尚未報號'), false);
 }
 
@@ -72,19 +76,20 @@ const prev = [4, 14, 15, 16, 17];
   assert.ok(src.includes("balls(d.numbers, { small: true, draw: true })"));
   assert.ok(src.includes("balls(draw.numbers, { small: true, draw: true })"));
   const sw = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.ok(sw.includes("const VERSION = 'v35'"));
+  assert.ok(sw.includes("const VERSION = 'v36'"));
   assert.ok(sw.includes('js/kill-view.js'));
 }
 
 {
-  const k = A.killPicks(picks, prev, [1, 2, 10, 20, 21]);
+  const k = A.killPicks({ ...picks, momentum: [2, 18, 22, 30], o_trend: [2, 22, 31, 32] }, prev, [1, 2, 10, 20, 21]);
+  assert.deepEqual(k.trendOverlap, [2, 22]);
+  assert.ok(k.all.includes(2));
   const html = strategyBallsHtml([1, 2, 3, 4], { kill: k.all });
   assert.ok(k.all.includes(1) && k.all.includes(4));
   assert.ok(html.includes('class="ball small kill">01</span>'));
   assert.ok(html.includes('class="ball small kill">04</span>'));
-  assert.equal(html.includes('class="ball small kill">02</span>'), false);
+  assert.ok(html.includes('class="ball small kill">02</span>'));
   assert.equal(html.includes('class="ball small kill">03</span>'), false);
-  assert.ok(html.includes('class="ball small">02</span>'));
   assert.ok(html.includes('class="ball small">03</span>'));
   assert.equal(KILL_OVERLAP_LEGEND, '綠底＝撞到今日殺牌');
 }

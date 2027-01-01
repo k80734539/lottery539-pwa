@@ -946,6 +946,7 @@ function killStatsTableHtml(st) {
   const rows = [
     ['上期開過', st.prev],
     ['擂台 0 票', st.zero],
+    ['兩個短期趨勢都選', st.trendOverlap],
     ['KM 與擂台撞號', st.kmOverlap],
     ['全部合併', st.all],
   ];
