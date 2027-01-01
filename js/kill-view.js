@@ -1,19 +1,21 @@
-// 殺牌卡片 HTML（純函式，可在 Node 測試）。沒有 KM 報號時不畫「KM 與擂台撞號」列。
+// 殺牌／保牌卡片 HTML（純函式，可在 Node 測試）。沒有 KM 報號時不畫「KM 與擂台撞號」列。
 import { killOutcome, killOutcomeText } from './arena.js';
 
 /** 策略選號圖例：綠底＝這顆撞到該期殺牌。 */
 export const KILL_OVERLAP_LEGEND = '綠底＝撞到今日殺牌';
 export const KILL_OVERLAP_LEGEND_SETTLED = '綠底＝撞到該期殺牌；黃底＝有開出';
+export const KEEP_OVERLAP_LEGEND = '藍色：保牌，冷熱混合（原版）跟鄰號／區間均衡／共現模型（原版）撞號';
 
 export function killLegendHtml(settled = false) {
-  return `<div class="small-print kill-overlap-legend">${settled ? KILL_OVERLAP_LEGEND_SETTLED : KILL_OVERLAP_LEGEND}</div>`;
+  return `<div class="small-print kill-overlap-legend">${settled ? KILL_OVERLAP_LEGEND_SETTLED : KILL_OVERLAP_LEGEND}</div>
+    <div class="small-print kill-overlap-legend">${KEEP_OVERLAP_LEGEND}</div>`;
 }
 
 /**
- * 號碼球 class。開獎結果球（draw）不加 hit／kill。
- * 撞到殺牌加 kill；已開獎且命中時仍加 hit：黃底優先，綠框保留撞到殺牌的記號。
+ * 號碼球 class。開獎結果球（draw）不加 hit／kill／keep。
+ * 撞到殺牌加 kill；保牌加 keep。已開獎且命中時仍加 hit：黃底優先，框線保留殺牌／保牌記號。
  */
-export function ballClassName({ hit = false, kill = false, near = false, small = false, big = false, draw = false } = {}) {
+export function ballClassName({ hit = false, kill = false, keep = false, near = false, small = false, big = false, draw = false } = {}) {
   const cls = ['ball'];
   if (big) cls.push('big');
   if (small) cls.push('small');
@@ -24,18 +26,20 @@ export function ballClassName({ hit = false, kill = false, near = false, small =
   if (hit) cls.push('hit');
   else if (near) cls.push('near');
   if (kill) cls.push('kill');
+  if (keep) cls.push('keep');
   return cls.join(' ');
 }
 
 /**
- * 擂台策略 4 碼。號碼在 kill（killPicks(...).all）裡就加 kill。
- * 已開獎且命中時仍加 hit：黃底優先，綠框保留撞到殺牌的記號。
+ * 擂台策略 4 碼。號碼在 kill（killPicks(...).all）裡就加 kill；在 keep 裡就加 keep。
+ * 已開獎且命中時仍加 hit：黃底優先，框線保留撞到殺牌／保牌的記號。
  */
-export function strategyBallsHtml(nums, { hit = [], kill = [], small = true } = {}) {
+export function strategyBallsHtml(nums, { hit = [], kill = [], keep = [], small = true } = {}) {
   const hitSet = hit instanceof Set ? hit : new Set(hit);
   const killSet = kill instanceof Set ? kill : new Set(kill);
+  const keepSet = keep instanceof Set ? keep : new Set(keep);
   return `<div class="balls">${nums.map(n => {
-    const cls = ballClassName({ small, hit: hitSet.has(n), kill: killSet.has(n) });
+    const cls = ballClassName({ small, hit: hitSet.has(n), kill: killSet.has(n), keep: keepSet.has(n) });
     return `<span class="${cls}">${String(n).padStart(2, '0')}</span>`;
   }).join('')}</div>`;
 }
@@ -45,6 +49,16 @@ export function killBallsHtml(nums, drawNums) {
   if (!drawNums) return `<div class="balls wrap">${nums.map(n => `<span class="ball small">${String(n).padStart(2, '0')}</span>`).join('')}</div>`;
   const drawn = new Set(drawNums);
   return `<div class="balls wrap">${nums.map(n => `<span class="ball small ${drawn.has(n) ? 'broke' : 'killed'}">${String(n).padStart(2, '0')}</span>`).join('')}</div>`;
+}
+
+export function keepBallsHtml(nums, drawNums) {
+  if (!nums.length) return '<div class="small-print">沒有</div>';
+  const drawn = drawNums ? new Set(drawNums) : null;
+  return `<div class="balls wrap">${nums.map(n => {
+    const hit = drawn ? drawn.has(n) : false;
+    const cls = ballClassName({ small: true, hit, keep: true });
+    return `<span class="${cls}">${String(n).padStart(2, '0')}</span>`;
+  }).join('')}</div>`;
 }
 
 function drawBallsHtml(nums) {
@@ -60,7 +74,13 @@ export function kmKillRowHtml(k, drawNums, { withOutcome = false } = {}) {
   return `<div class="kill-row"><div class="kill-label">${label}</div>${balls}${extra}</div>`;
 }
 
-export function todayKillHtml(k, drawNums) {
+export function keepRowHtml(nums, drawNums) {
+  const list = nums || [];
+  return `<div class="kill-row"><div class="kill-label">保牌（${list.length} 顆）</div>${keepBallsHtml(list, drawNums)}
+    <div class="small-print">${KEEP_OVERLAP_LEGEND}</div></div>`;
+}
+
+export function todayKillHtml(k, drawNums, keepNums = []) {
   const drawn = !!drawNums;
   const shown = drawn ? drawNums : null;
   const row = (label, nums) => `<div class="kill-row"><div class="kill-label">${label}</div>${killBallsHtml(nums, shown)}</div>`;
@@ -72,7 +92,8 @@ export function todayKillHtml(k, drawNums) {
     ${row(`上期開過（${k.prev.length} 顆）`, k.prev)}
     ${row(`擂台 0 票（${k.zero.length} 顆）`, k.zero)}
     ${row(`兩個短期趨勢都選（${(k.trendOverlap || []).length} 顆）`, k.trendOverlap || [])}
-    ${kmKillRowHtml(k, shown)}</div>`;
+    ${kmKillRowHtml(k, shown)}
+    ${keepRowHtml(keepNums, shown)}</div>`;
 }
 
 function killHistMd(date) {
@@ -98,5 +119,6 @@ export function killHistBlockHtml(item, { latest = false } = {}) {
     ${row(`擂台 0 票（${k.zero.length} 顆）`, k.zero)}
     ${row(`兩個短期趨勢都選（${(k.trendOverlap || []).length} 顆）`, k.trendOverlap || [])}
     ${kmKillRowHtml(k, drawNums, { withOutcome: true })}
+    ${keepRowHtml(item.keep || [], drawNums)}
     <div class="kill-hist-sum">${sum}</div></div>`;
 }
