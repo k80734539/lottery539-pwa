@@ -71,6 +71,7 @@ export function todayKillHtml(k, drawNums) {
     <div class="small-print">綠色＝沒開（殺中），紅色＝開出來（破功）</div>` : ''}
     ${row(`上期開過（${k.prev.length} 顆）`, k.prev)}
     ${row(`擂台 0 票（${k.zero.length} 顆）`, k.zero)}
+    ${row(`兩個短期趨勢都選（${(k.trendOverlap || []).length} 顆）`, k.trendOverlap || [])}
     ${kmKillRowHtml(k, shown)}</div>`;
 }
 
@@ -95,6 +96,7 @@ export function killHistBlockHtml(item, { latest = false } = {}) {
     <div class="kill-hist-draw"><span class="small-print">開獎</span>${drawBallsHtml(drawNums)}</div>
     ${row(`上期開過（${k.prev.length} 顆）`, k.prev)}
     ${row(`擂台 0 票（${k.zero.length} 顆）`, k.zero)}
+    ${row(`兩個短期趨勢都選（${(k.trendOverlap || []).length} 顆）`, k.trendOverlap || [])}
     ${kmKillRowHtml(k, drawNums, { withOutcome: true })}
     <div class="kill-hist-sum">${sum}</div></div>`;
 }

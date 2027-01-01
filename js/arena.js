@@ -420,7 +420,7 @@ export function backtestArena(chrono, warm = WARMUP, kmByIssue = {}) {
   const champAcc = emptyChampionAcc();
   const focusAcc = emptyFocusAcc();
   const voteAcc = emptyVoteTierAcc();
-  const killAcc = { prev: emptyKillAcc(), zero: emptyKillAcc(), kmOverlap: emptyKillAcc(), all: emptyKillAcc() };
+  const killAcc = { prev: emptyKillAcc(), zero: emptyKillAcc(), kmOverlap: emptyKillAcc(), trendOverlap: emptyKillAcc(), all: emptyKillAcc() };
   for (let i = warm; i < nums.length; i++) {
     const ctx = killPickCtx(chrono[i].date, chrono, kmByIssue);
     const picks = pickAll(nums.slice(0, i), chrono[i].date, ctx);
@@ -437,6 +437,7 @@ export function backtestArena(chrono, warm = WARMUP, kmByIssue = {}) {
     if (i > 0) addKillAcc(killAcc.prev, kp.prev, draw);
     addKillAcc(killAcc.zero, kp.zero, draw);
     if (kp.kmReady) addKillAcc(killAcc.kmOverlap, kp.kmOverlap, draw);
+    addKillAcc(killAcc.trendOverlap, kp.trendOverlap, draw);
     addKillAcc(killAcc.all, kp.all, draw);
     // 3. 更新各策略命中與滑動視窗
     const dayHit = {};
@@ -461,6 +462,7 @@ export function backtestArena(chrono, warm = WARMUP, kmByIssue = {}) {
       prev: finishKillAcc(killAcc.prev),
       zero: finishKillAcc(killAcc.zero),
       kmOverlap: finishKillAcc(killAcc.kmOverlap),
+      trendOverlap: finishKillAcc(killAcc.trendOverlap),
       all: finishKillAcc(killAcc.all),
     },
   };
@@ -828,9 +830,16 @@ export function kmPicksOf(issue, kmByIssue) {
   return nums.length ? nums : null;
 }
 
+/** 短期趨勢與短期趨勢（原版）都選到的號碼。 */
+export function trendOverlapOf(picks) {
+  const a = new Set(uniqSort(picks?.momentum));
+  return uniqSort(picks?.o_trend).filter(n => a.has(n));
+}
+
 /**
  * 某一期的殺牌號碼。
- * prev：上期開過的號碼；zero：擂台 0 票；kmOverlap：KM 報號且被 ≥3 個策略選到；all：三種合併去重。
+ * prev：上期開過的號碼；zero：擂台 0 票；kmOverlap：KM 報號且被 ≥3 個策略選到；
+ * trendOverlap：兩個短期趨勢都選；all：合併去重。
  */
 export function killPicks(picks, prevDraw, kmPicks) {
   const prev = uniqSort(Array.isArray(prevDraw) ? prevDraw : prevDraw?.numbers);
@@ -840,7 +849,8 @@ export function killPicks(picks, prevDraw, kmPicks) {
   const km = uniqSort(kmPicks);
   const kmReady = km.length > 0;
   const kmOverlap = kmReady ? km.filter(n => (counts[n] || 0) >= REPEAT_MIN) : [];
-  return { prev, zero, kmOverlap, all: uniqSort([...prev, ...zero, ...kmOverlap]), kmReady };
+  const trendOverlap = trendOverlapOf(picks);
+  return { prev, zero, kmOverlap, trendOverlap, all: uniqSort([...prev, ...zero, ...kmOverlap, ...trendOverlap]), kmReady };
 }
 
 /** 該日擂台選號的合併殺牌清單。沒有擂台選號時回空陣列，呼叫端略過撞號標記。 */
@@ -890,11 +900,11 @@ function addKillAcc(acc, nums, draw) {
 }
 
 /**
- * 伺服器鎖定且已開獎的擂台紀錄：三種規則與合併殺牌的期數、平均顆數、沒開率、全殺中。
+ * 伺服器鎖定且已開獎的擂台紀錄：各殺牌來源與合併殺牌的期數、平均顆數、沒開率、全殺中。
  * KM 撞號只統計該期已有 KM 報號的日子。
  */
 export function killStats(entries, drawMap, kmByIssue = {}) {
-  const acc = { prev: emptyKillAcc(), zero: emptyKillAcc(), kmOverlap: emptyKillAcc(), all: emptyKillAcc() };
+  const acc = { prev: emptyKillAcc(), zero: emptyKillAcc(), kmOverlap: emptyKillAcc(), trendOverlap: emptyKillAcc(), all: emptyKillAcc() };
   for (const e of entries || []) {
     if (!e || !entryCounts(e)) continue;
     const draw = drawMap instanceof Map ? drawMap.get(e.drawDate) : drawMap?.[e.drawDate];
@@ -906,9 +916,10 @@ export function killStats(entries, drawMap, kmByIssue = {}) {
     if (prev) addKillAcc(acc.prev, k.prev, draw.numbers);
     addKillAcc(acc.zero, k.zero, draw.numbers);
     if (k.kmReady) addKillAcc(acc.kmOverlap, k.kmOverlap, draw.numbers);
+    addKillAcc(acc.trendOverlap, k.trendOverlap, draw.numbers);
     addKillAcc(acc.all, k.all, draw.numbers);
   }
-  return { prev: finishKillAcc(acc.prev), zero: finishKillAcc(acc.zero), kmOverlap: finishKillAcc(acc.kmOverlap), all: finishKillAcc(acc.all) };
+  return { prev: finishKillAcc(acc.prev), zero: finishKillAcc(acc.zero), kmOverlap: finishKillAcc(acc.kmOverlap), trendOverlap: finishKillAcc(acc.trendOverlap), all: finishKillAcc(acc.all) };
 }
 
 /**
@@ -941,6 +952,7 @@ export function killHistory(entries, drawMap, kmByIssue = {}, limit = 10) {
         prev: killOutcome(kill.prev, nums),
         zero: killOutcome(kill.zero, nums),
         kmOverlap: killOutcome(kill.kmOverlap, nums),
+        trendOverlap: killOutcome(kill.trendOverlap, nums),
         all: killOutcome(kill.all, nums),
       },
     };
