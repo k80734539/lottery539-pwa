@@ -344,6 +344,9 @@ console.log('arena stats ok');
   assert.deepEqual(kt.all, [...new Set([...kt.prev, ...kt.zero, ...kt.kmOverlap, ...kt.trendOverlap])].sort((a, b) => a - b));
   assert.deepEqual(A.trendOverlapOf({ momentum: [3, 9, 12, 20], o_trend: [9, 20, 21, 22] }), [9, 20]);
   assert.deepEqual(A.trendOverlapOf({}), []);
+  assert.deepEqual(A.keepPicks({ o_hotcold: [4, 8, 12, 20], neighbor: [8, 9, 10, 11], balance: [1, 2, 3, 4], o_cooc: [20, 21, 22, 23] }), [4, 8, 20]);
+  assert.deepEqual(A.keepPicks({ o_hotcold: [4, 8, 12, 20], neighbor: [1, 2, 3, 5] }), []);
+  assert.deepEqual(A.keepPicks({}), []);
 
   const drawn = A.killOutcome([1, 4, 18], [4, 14, 15, 16, 17]);
   assert.deepEqual(drawn.broke, [4]);
@@ -446,6 +449,9 @@ console.log('arena stats ok');
   const e24 = entries.find(x => x.drawDate === '2026-12-24');
   const k24 = A.killPicks(e24.picks, A.prevDrawBefore('2026-12-24', map)?.numbers, A.kmPicksOf('115310', km));
   assert.deepEqual(h24.kill, k24);
+  assert.deepEqual(h24.keep, A.keepPicks(e24.picks));
+  assert.ok(h24.keep.every(n => e24.picks.o_hotcold.includes(n)));
+  assert.ok(h24.keep.every(n => e24.picks.neighbor.includes(n) || e24.picks.balance.includes(n) || e24.picks.o_cooc.includes(n)));
   for (const item of [hist[0], h24]) {
     for (const key of ['prev', 'zero', 'kmOverlap', 'trendOverlap', 'all']) {
       assert.deepEqual(item.outcomes[key], A.killOutcome(item.kill[key], item.draw));

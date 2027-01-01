@@ -7,7 +7,7 @@ import * as G from './chart.js';
 import * as Y from './sync.js';
 import * as T from './track.js';
 import * as TH from './three.js';
-import { todayKillHtml, killHistBlockHtml, strategyBallsHtml, ballClassName, killBallsHtml, killLegendHtml, KILL_OVERLAP_LEGEND, KILL_OVERLAP_LEGEND_SETTLED } from './kill-view.js';
+import { todayKillHtml, killHistBlockHtml, strategyBallsHtml, ballClassName, killBallsHtml, keepBallsHtml, killLegendHtml, KEEP_OVERLAP_LEGEND } from './kill-view.js';
 
 const $ = s => document.querySelector(s);
 const view = $('#view');
@@ -181,13 +181,14 @@ function toggleThreeBought(date, strategy) {
 function threeRows(e) {
   const draw = drawMap.get(e.drawDate);
   const kill = killAllOf(e.drawDate);
+  const keep = keepAllOf(e.drawDate);
   return e.sets.map(s => {
     const r = draw ? TH.settleThree(s, draw.numbers) : null;
     const bought = threeBought(e.drawDate, s.strategy);
     return `<div class="setrow">
       <div class="row between"><span class="tag">🤖 ${TH.THREE_STRATEGIES[s.strategy]}</span>
         ${r ? `<span class="tag ${r.triple ? 'ok' : ''}">中 ${r.matches} 顆${r.triple ? ' 🎉三合！' + (bought ? ' ・' + L.money(TH.THREE_PRIZE) : '') : ''}</span>` : `<span class="small-print">${bought ? '有買' : '沒買'}</span>`}</div>
-      <div class="row between" style="margin-top:6px">${balls(s.numbers, { hit: r?.hitNumbers, kill })}
+      <div class="row between" style="margin-top:6px">${balls(s.numbers, { hit: r?.hitNumbers, kill, keep })}
         <button class="small" data-act="threebuy" data-d="${e.drawDate}" data-s="${s.strategy}">${bought ? '✅ 有買' : '⬜ 沒買'}</button></div>
       ${r ? `<div class="small-print" style="margin-top:4px">${bought ? '有買' + (r.triple ? '' : '・沒中獎') : '沒買（不計花費）'}</div>` : ''}</div>`;
   }).join('');
@@ -282,12 +283,14 @@ function fmtDate(d) { const [y, m, day] = d.split('-'); return `${+m}/${+day}（
 function balls(nums, opts = {}) {
   const hit = new Set(opts.hit || []), near = new Set(opts.near || []);
   const kill = opts.draw ? new Set() : new Set(opts.kill || []);
+  const keep = opts.draw ? new Set() : new Set(opts.keep || []);
   return `<div class="balls">${nums.map(n => {
     const mark = T.ballMark(n, hit, near); // hit 優先於 near
     const cls = ballClassName({
       hit: mark === 'hit',
       near: mark === 'near',
       kill: kill.has(n),
+      keep: keep.has(n),
       small: !!opts.small,
       big: !!opts.big,
       draw: !!opts.draw,
@@ -328,11 +331,16 @@ function killAllOf(date) {
   try { return A.killAllOnDate(date, arenaEntriesForKill(), drawMap, kmPickMap()); }
   catch { return []; }
 }
+function keepAllOf(date) {
+  if (!date) return [];
+  try { return A.keepAllOnDate(date, arenaEntriesForKill()); }
+  catch { return []; }
+}
 function killLegendFor(date, settled) {
-  return killAllOf(date).length ? killLegendHtml(!!settled) : '';
+  return (killAllOf(date).length || keepAllOf(date).length) ? killLegendHtml(!!settled) : '';
 }
 function todayKill(date, picks, drawNums) {
-  return todayKillHtml(killOf(date, picks), drawNums);
+  return todayKillHtml(killOf(date, picks), drawNums, A.keepPicks(picks));
 }
 function todayFocus(picks, drawNums) {
   const f = A.focusCard(picks, drawNums || null);
@@ -424,6 +432,7 @@ function renderToday() {
   const st = batch ? L.batchStatus(batch, drawMap) : 'none';
   const locked = !!batch?.lockedAt;
   const kill = killAllOf(date);
+  const keep = keepAllOf(date);
   let body = '';
   if (!batch || batch.sets.length === 0) {
     body = `<p class="muted">還沒有選號。按下面的按鈕一次產生 3 組（純隨機／冷熱混合／覆蓋最大化各 1 組，順序打亂），也可以自己輸入。</p>
@@ -432,7 +441,7 @@ function renderToday() {
     body = batch.sets.map((s, i) => `<div class="setrow">
       <div class="row between"><span><span class="tag">${label(batch, i, st)}</span></span>
       ${locked ? '' : `<label class="small-print"><input type="checkbox" data-act="bought" data-i="${i}" ${s.bought !== false ? 'checked' : ''}> 我有買（NT$${L.PRICE}）</label>`}</div>
-      <div class="row between" style="margin-top:6px">${balls(s.numbers, { kill })}</div>
+      <div class="row between" style="margin-top:6px">${balls(s.numbers, { kill, keep })}</div>
       <div class="row" style="margin-top:8px"><button class="small" data-act="copy" data-i="${i}">📋 複製</button>
       ${locked ? `<span class="small-print">${s.bought === false ? '（沒買，只記錄）' : ''}</span>` : `<button class="small" data-act="reroll" data-i="${i}">${s.strategy === 'manual' ? '✏️ 修改' : '🔁 重抽'}</button><button class="small" data-act="del" data-i="${i}">移除</button>`}</div></div>`).join('');
     if (!locked) {
@@ -539,18 +548,19 @@ function renderRecords() {
     const r = st === 'settled' ? L.settleBatch(b, drawMap) : null;
     const tag = { draft: '<span class="tag">草稿</span>', locked: '<span class="tag warn">已鎖定・等開獎</span>', settled: '<span class="tag ok">已對獎</span>', expired: '<span class="tag bad">逾時未鎖定・不計入</span>', void: '<span class="tag bad">該日無開獎・不計入</span>' }[st];
     const kill = killAllOf(b.drawDate);
+    const keep = keepAllOf(b.drawDate);
     const sets = b.sets.map((s, i) => {
       const rs = r?.sets[i];
       const strat = s.auto ? '🤖 自動選・' + L.STRATEGIES[s.strategy] : (S.state.settings.blind && st !== 'settled' && s.strategy !== 'manual') ? `第 ${i + 1} 組` : L.STRATEGIES[s.strategy];
       return `<div class="setrow"><div class="row between"><span class="small-print">${strat}${s.bought === false ? '・沒買' : ''}</span>
         ${rs ? `<span class="tag ${rs.matches >= 2 ? 'ok' : ''}">中 ${rs.matches} 顆${rs.prize === 'jackpot' ? ' 🎉頭獎！' : rs.amount ? ' ・' + L.money(rs.amount) : ''}</span>` : ''}</div>
-        ${balls(s.numbers, { small: true, hit: rs?.hitNumbers, kill })}</div>`;
+        ${balls(s.numbers, { small: true, hit: rs?.hitNumbers, kill, keep })}</div>`;
     }).join('');
     const draw = r?.draw;
     return `<div class="card"><div class="row between"><b>${fmtDate(b.drawDate)}</b>${tag}</div>
       ${draw ? `<div class="row" style="margin:6px 0"><span class="small-print">開獎${draw.issue ? ' 第' + draw.issue + '期' : ''}</span>${balls(draw.numbers, { small: true, draw: true })}</div>` : ''}
       ${sets}
-      ${kill.length ? killLegendHtml(st === 'settled') : ''}
+      ${(kill.length || keep.length) ? killLegendHtml(st === 'settled') : ''}
       ${r ? `<div class="row between" style="margin-top:6px"><span>投入 ${L.money(r.spend)}</span><b class="${r.win - r.spend >= 0 ? 'pos' : 'neg'}">獎金 ${L.money(r.win)}（${L.money(r.win - r.spend)}）</b></div>` : ''}
       ${b.lockedAt ? `<div class="small-print">鎖定於 ${new Date(b.lockedAt).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false })}・指紋 ${b.fp || '-'}${st === 'locked' ? ' ・<a href="#" data-act="togglebuy" data-d="' + b.drawDate + '">切換「有買／沒買」</a>' : ''}</div>` : ''}
       ${!b.lockedAt ? `<div class="row" style="margin-top:6px"><button class="small danger" data-act="delbatch" data-d="${b.drawDate}">刪除這筆草稿</button></div>` : ''}</div>`;
@@ -684,13 +694,14 @@ function championCard(date, localEntry) {
   const se = serverArena.find(x => x.drawDate === date);
   const e = se || localEntry;
   const killAll = e?.picks ? killOf(date, e.picks).all : [];
+  const keepAll = e?.picks ? A.keepPicks(e.picks) : [];
   const dateRange = `${shortDate(ch.dates[0])} ～ ${shortDate(ch.dates[ch.dates.length - 1])}`;
   const one = id => {
     const row = ch.rows.find(r => r.id === id);
     const picks = e?.picks?.[id];
     const combos = picks ? A.pairCombos(picks) : [];
     return `<div class="focus-combo" style="display:block"><div class="row between"><span class="sname">${A.nameOf(id)}</span><span class="tag ok">近${ch.dates.length}期中 ${row.total} 顆・二合 ${row.pairDays} 天</span></div>
-      ${picks ? `<div class="small-print" style="margin-top:6px">今天選的 4 碼</div>${strategyBallsHtml(picks, { small: true, kill: killAll })}<div class="small-print kill-overlap-legend">${KILL_OVERLAP_LEGEND}</div>
+      ${picks ? `<div class="small-print" style="margin-top:6px">今天選的 4 碼</div>${strategyBallsHtml(picks, { small: true, kill: killAll, keep: keepAll })}${killLegendHtml(false)}
       <div class="small-print" style="margin-top:6px">6 組二合（每組 25 元）</div>
       <div class="row" style="flex-wrap:wrap;gap:6px 4px;margin-top:4px">${combos.map(c => `<span class="tag" style="font-size:15px;padding:4px 10px">${A.fmtCombo(c)}</span>`).join('')}</div>` : '<div class="small-print">今天的選號還沒鎖定</div>'}</div>`;
   };
@@ -709,6 +720,7 @@ function renderKillTab() {
   const todayDraw = e && drawMap.get(date);
   const kill = e?.picks ? killOf(date, e.picks) : null;
   const killAll = kill?.all || [];
+  const keepAll = e?.picks ? A.keepPicks(e.picks) : [];
   const todayKillList = e ? A.KILL.filter(s => A.validNumbers4(e.picks?.[s.id])) : [];
   const todayCard = todayKillList.length ? `<div class="card" id="kill-today-card">
       <div class="row between"><span class="sname">${fmtDate(date)}（${todayKillList.length} 種刪去法）</span><span class="tag ok">已自動鎖定</span></div>
@@ -718,10 +730,12 @@ function renderKillTab() {
         const hit = todayDraw ? p.filter(n => todayDraw.numbers.includes(n)) : [];
         return `<div class="pickcard"><div class="row between"><span class="sname">${s.name}</span><button class="small" data-act="acopy" data-id="${s.id}">📋 複製</button></div>
           <div class="small-print">${s.desc}</div>
-          ${strategyBallsHtml(p, { small: true, hit, kill: killAll })}</div>`;
+          ${strategyBallsHtml(p, { small: true, hit, kill: killAll, keep: keepAll })}</div>`;
       }).join('')}
-      <div class="small-print kill-overlap-legend">${todayDraw ? KILL_OVERLAP_LEGEND_SETTLED : KILL_OVERLAP_LEGEND}</div>
+      ${killLegendHtml(!!todayDraw)}
       <div class="kill-row"><div class="kill-label">今天拿掉的殺牌（${killAll.length} 顆）</div>${killBallsHtml(killAll, todayDraw ? todayDraw.numbers : null)}</div>
+      <div class="kill-row"><div class="kill-label">今天的保牌（${keepAll.length} 顆）</div>${keepBallsHtml(keepAll, todayDraw ? todayDraw.numbers : null)}
+        <div class="small-print">${KEEP_OVERLAP_LEGEND}</div></div>
     </div>` : '<div class="card muted">正在建立今天的刪去法選號…</div>';
 
   const { settled } = arenaSettled();
@@ -741,14 +755,17 @@ function renderKillTab() {
   const histRows = settled.filter(st => A.KILL_IDS.some(id => st.hits[id] !== undefined));
   const hist = histRows.length ? histRows.map((st, i) => {
     const dayKill = killOf(st.date, st.picks).all;
+    const dayKeep = A.keepPicks(st.picks);
     const ids = A.KILL.filter(s => st.hits[s.id] !== undefined);
     const best = Math.max(...ids.map(s => st.hits[s.id]));
     return `<details class="card"${i === 0 ? ' open' : ''}><summary><b>${fmtDate(st.date)}</b>${i === 0 ? '（最近一期）' : ''} <span class="tag ${best >= 2 ? 'ok' : ''}">最佳中 ${best} 顆</span></summary>
       <div class="row" style="margin:6px 0"><span class="small-print">開獎</span>${balls(st.draw.numbers, { small: true, draw: true })}</div>
       ${ids.map(s => `<div class="pickcard"><div class="row between"><span class="sname">${s.name}</span><span class="tag ${st.hits[s.id] >= 2 ? 'ok' : ''}">中 ${st.hits[s.id]} 顆</span></div>
-        ${strategyBallsHtml(st.picks[s.id], { small: true, hit: st.picks[s.id].filter(n => st.draw.numbers.includes(n)), kill: dayKill })}</div>`).join('')}
-      <div class="small-print kill-overlap-legend">${KILL_OVERLAP_LEGEND_SETTLED}</div>
+        ${strategyBallsHtml(st.picks[s.id], { small: true, hit: st.picks[s.id].filter(n => st.draw.numbers.includes(n)), kill: dayKill, keep: dayKeep })}</div>`).join('')}
+      ${killLegendHtml(true)}
       <div class="kill-row"><div class="kill-label">這期拿掉的殺牌（${dayKill.length} 顆）</div>${killBallsHtml(dayKill, st.draw.numbers)}</div>
+      <div class="kill-row"><div class="kill-label">這期的保牌（${dayKeep.length} 顆）</div>${keepBallsHtml(dayKeep, st.draw.numbers)}
+        <div class="small-print">${KEEP_OVERLAP_LEGEND}</div></div>
     </details>`;
   }).join('') : '';
 
@@ -768,12 +785,13 @@ function renderArena() {
     const rates = e ? rateById() : {};
     const todayList = e ? strategiesByRate(Object.keys(e.picks)) : [];
     const killAll = e ? killOf(date, e.picks).all : [];
+    const keepAll = e ? A.keepPicks(e.picks) : [];
     const todayHits = id => todayDraw ? e.picks[id].filter(n => todayDraw.numbers.includes(n)) : [];
     const stratCards = todayList.map(s => `<div class="pickcard"><div class="row between"><span><span class="sname">${s.name}</span> <span class="tag">${fmtHitPct(rates[s.id])}</span> <span class="tag ${s.kind === 'baseline' ? '' : 'ok'}">${s.kind === 'baseline' ? '基準' : s.kind === 'original' ? '原版' : '新'}</span></span><button class="small" data-act="acopy" data-id="${s.id}">📋 複製</button></div>
-        <div class="small-print">${s.desc}</div>${strategyBallsHtml(e.picks[s.id], { small: true, hit: todayHits(s.id), kill: killAll })}</div>`).join('');
+        <div class="small-print">${s.desc}</div>${strategyBallsHtml(e.picks[s.id], { small: true, hit: todayHits(s.id), kill: killAll, keep: keepAll })}</div>`).join('');
     body = e ? `${championCard(date, e)}${todayFocus(e.picks, todayDraw && todayDraw.numbers)}${todayKill(date, e.picks, todayDraw && todayDraw.numbers)}
       <div class="row between" style="margin:8px 0 4px"><span class="sname">${fmtDate(date)}</span><span class="tag ok">已自動鎖定</span></div>
-      <div class="small-print kill-overlap-legend">${todayDraw ? KILL_OVERLAP_LEGEND_SETTLED : KILL_OVERLAP_LEGEND}</div>
+      ${killLegendHtml(!!todayDraw)}
       <details class="card" id="arena-all-strats"><summary>展開看全部策略</summary>
       <div class="small-print">鎖定於 ${new Date(e.lockedAt).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false })}（台灣時間）・指紋 <code>${e.fp}</code>・使用到 ${e.histLast || '—'} 為止的 ${e.histCount} 期資料（只看過去）・命中率＝平均命中 ÷ 4</div>
       ${e.origLockedAt ? `<div class="small-print">「你的策略」補上於 ${new Date(e.origLockedAt).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false })}（台灣時間，仍在 20:30 前）・指紋 <code>${e.origFp}</code></div>` : ''}
@@ -795,11 +813,12 @@ function renderArena() {
       ${settled.length ? (() => { const c = liveCurve(settled); return arenaChart(c.dates, c.byId, hiddenLive, 'chart-live', `共 ${settled.length} 期即時紀錄。期數少時線會劇烈跳動，這是正常的運氣波動。`); })() : ''}
       ${settled.slice(0, 60).map((st, i) => {
         const killAll = killOf(st.date, st.picks).all;
+        const keepAll = A.keepPicks(st.picks);
         const coreHits = A.CORE_IDS.map(id => st.hits[id]).filter(h => h !== undefined);
         return `<details class="card"${i === 0 ? ' open' : ''}><summary><b>${fmtDate(st.date)}</b>${i === 0 ? '（最近一期）' : ''} <span class="small-print">最佳 ${Math.max(...coreHits)} 顆</span></summary><div class="row" style="margin:6px 0"><span class="small-print">開獎</span>${balls(st.draw.numbers, { small: true, draw: true })}</div>
       ${repeatBox(st.picks, st.draw.numbers)}
-      <div class="small-print kill-overlap-legend">${KILL_OVERLAP_LEGEND_SETTLED}</div>
-      ${strategiesByRate(Object.keys(st.hits), rates).map(s => `<div class="pickcard"><div class="row between"><span><span class="sname">${s.name}</span> <span class="tag">${fmtHitPct(rates[s.id])}</span></span><span class="tag ${st.hits[s.id] >= 2 ? 'ok' : ''}">中 ${st.hits[s.id]} 顆</span></div>${strategyBallsHtml(st.picks[s.id], { small: true, hit: st.picks[s.id].filter(n => st.draw.numbers.includes(n)), kill: killAll })}</div>`).join('')}</details>`;
+      ${killLegendHtml(true)}
+      ${strategiesByRate(Object.keys(st.hits), rates).map(s => `<div class="pickcard"><div class="row between"><span><span class="sname">${s.name}</span> <span class="tag">${fmtHitPct(rates[s.id])}</span></span><span class="tag ${st.hits[s.id] >= 2 ? 'ok' : ''}">中 ${st.hits[s.id]} 顆</span></div>${strategyBallsHtml(st.picks[s.id], { small: true, hit: st.picks[s.id].filter(n => st.draw.numbers.includes(n)), kill: killAll, keep: keepAll })}</div>`).join('')}</details>`;
       }).join('')}`;
   } else if (arenaTab === 'kill') {
     body = renderKillTab();
@@ -876,10 +895,11 @@ function championStatsCard() {
   const recent = ch.rows.slice(0, 15);
   const histHtml = recent.map(row => {
     const dayKill = killOf(row.date, row.picks).all;
+    const dayKeep = A.keepPicks(row.picks);
     const itemHtml = row.items.map(it => `<div class="pickcard">
       <div class="row between"><span class="sname">${A.nameOf(it.id)}</span>
         <span class="tag ${it.hits >= 2 ? 'ok' : ''}">中 ${it.hits} 顆${it.pairHits ? `・二合×${it.pairHits}` : ''}${it.tripHits ? `・三合×${it.tripHits}` : ''}</span></div>
-      ${strategyBallsHtml(it.picks, { small: true, hit: it.hitNumbers, kill: dayKill })}</div>`).join('');
+      ${strategyBallsHtml(it.picks, { small: true, hit: it.hitNumbers, kill: dayKill, keep: dayKeep })}</div>`).join('');
     return `<div class="kill-hist-item">
       <div class="kill-hist-title">${fmtDate(row.date)}${row.issue ? ' 第 ' + row.issue + ' 期' : ''}</div>
       <div class="row" style="margin:4px 0"><span class="small-print">開獎</span>${balls(row.draw, { small: true, draw: true })}</div>
@@ -895,7 +915,7 @@ function championStatsCard() {
     </div>
     <div class="small-print astats-note">共中 ${ch.totalHits} 顆（0顆 ${ch.dist[0]}、1顆 ${ch.dist[1]}、2顆 ${ch.dist[2]}、3顆 ${ch.dist[3]}、4顆 ${ch.dist[4]} 組；中 2 顆以上 ${ch.ge2} 組${ch.tripHits ? `、三合 ${ch.tripHits} 注` : ''}${ch.quadHits ? `、四合 ${ch.quadHits} 注` : ''}）。</div>
     <div class="small-print astats-note">模擬每組買 6 注二合（NT$150）：投入 ${L.money(ch.pairCost)}、獎金 ${L.money(ch.pairWin)}。</div>
-    <details class="kill-hist-more"><summary>看每期冠軍對獎紀錄（最近 ${recent.length} 期）</summary><div class="small-print kill-overlap-legend">${KILL_OVERLAP_LEGEND_SETTLED}</div>${histHtml}</details>
+    <details class="kill-hist-more"><summary>看每期冠軍對獎紀錄（最近 ${recent.length} 期）</summary>${killLegendHtml(true)}${histHtml}</details>
   </div>`;
 }
 function focusStatsCard() {
@@ -1100,7 +1120,7 @@ function refreshSelfLeheDraft() {
   const nEl = card.querySelector('#sl-n'); if (nEl) nEl.textContent = String(selfLeheSel.size);
   const ballsEl = card.querySelector('#sl-balls');
   const date = L.nextDrawDate();
-  if (ballsEl) ballsEl.innerHTML = selfLeheSel.size ? balls([...selfLeheSel].sort((a, b) => a - b), { kill: killAllOf(date) }) : '<span class="muted">還沒選號碼</span>';
+  if (ballsEl) ballsEl.innerHTML = selfLeheSel.size ? balls([...selfLeheSel].sort((a, b) => a - b), { kill: killAllOf(date), keep: keepAllOf(date) }) : '<span class="muted">還沒選號碼</span>';
   const legendEl = card.querySelector('#sl-kill-legend');
   if (legendEl) legendEl.innerHTML = selfLeheSel.size ? killLegendFor(date, false) : '';
   const costEl = card.querySelector('#sl-cost'); if (costEl) costEl.textContent = selfLeheCostText();
@@ -1123,7 +1143,7 @@ function selfLehePickHtml(e) {
     <div class="row between"><b>${fmtDate(e.drawDate)}</b>${tag}</div>
     <div class="small-print">${bought ? `有買・花費 ${L.money(H.entryCost(e, LS()))}` : '沒買（不計花費）'}${e.late ? '・截止後補登' : ''}</div>
     ${r ? `<div class="row" style="margin:6px 0"><span class="small-print">開獎${r.draw.issue ? ' 第' + r.draw.issue + '期' : ''}</span>${balls(r.draw.numbers, { small: true, draw: true })}</div>` : ''}
-    ${balls(e.numbers, { hit: r?.hitNumbers, kill: killAllOf(e.drawDate) })}
+    ${balls(e.numbers, { hit: r?.hitNumbers, kill: killAllOf(e.drawDate), keep: keepAllOf(e.drawDate) })}
     ${killLegendFor(e.drawDate, !!r)}
     ${plays}
     ${r ? `<div class="row between" style="margin-top:6px"><span>花費 ${L.money(r.cost)}</span><b class="${r.win - r.cost >= 0 ? 'pos' : 'neg'}">獎金 ${L.money(r.win)}</b></div>` : ''}
@@ -1150,7 +1170,7 @@ function selfLeheCard() {
     <div style="margin-top:10px"><b>這期已存</b>${today.length ? today.map(selfLehePickHtml).join('') : '<div class="muted" style="margin-top:6px">這期還沒存自己選的號碼。</div>'}</div>
     <div class="muted" style="margin-top:12px">已選 <b id="sl-n">${selfLeheSel.size}</b> 個</div>
     <div class="picker">${picker}</div>
-    <div id="sl-balls" class="row" style="margin:6px 0">${selfLeheSel.size ? balls([...selfLeheSel].sort((a, b) => a - b), { kill: killAllOf(date) }) : '<span class="muted">還沒選號碼</span>'}</div>
+    <div id="sl-balls" class="row" style="margin:6px 0">${selfLeheSel.size ? balls([...selfLeheSel].sort((a, b) => a - b), { kill: killAllOf(date), keep: keepAllOf(date) }) : '<span class="muted">還沒選號碼</span>'}</div>
     <div id="sl-kill-legend">${selfLeheSel.size ? killLegendFor(date, false) : ''}</div>
     <div class="playtoggles">${plays}</div>
     <div class="selfcost" id="sl-cost">${selfLeheCostText()}</div>

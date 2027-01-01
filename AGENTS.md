@@ -40,7 +40,7 @@
 
 ## 3. 每次改版必做事項
 
-1. 只要改了 `index.html`、`css/*`、`js/*`，或新增會被 App 用到的靜態檔，**一定要更新 `sw.js` 的 `VERSION`**。目前是 `v36`，下次改成 `v37`，之後每次再加 1。
+1. 只要改了 `index.html`、`css/*`、`js/*`，或新增會被 App 用到的靜態檔，**一定要更新 `sw.js` 的 `VERSION`**。目前是 `v37`，下次改成 `v38`，之後每次再加 1。
 2. 新增靜態檔時，同步加進 `sw.js` 的 `FILES`。漏了的話，iPhone PWA 會一直用舊快取。
 3. 只改 `AGENTS.md`、測試、或純資料檔時，不必為了這份說明去改 `VERSION`。
 4. 改完前，在專案根目錄跑完 `tests/` 裡全部測試，確認通過：
@@ -113,11 +113,14 @@ BASE=http://localhost:50065/ python3 tests/e2e_sync.py
 
 - `killPicks(...)`：上期開過的號碼 ＋ 擂台 0 票 ＋（有 KM 報號時）KM 報號且被至少 3 個原本策略選到的號碼 ＋ 短期趨勢與短期趨勢（原版）都選到的號碼。合併去重後放在 `.all`。畫面來源名稱是「兩個短期趨勢都選」。
 - `killAllOnDate(...)`：某一天的合併殺牌清單。沒有當天擂台選號就回空陣列。
+- `keepPicks(...)` / `keepAllOnDate(...)`：保牌。冷熱混合（原版）選到，且鄰號、區間均衡、共現模型（原版）至少一個也選到。
 
 號碼球規則（`js/kill-view.js` 的 `ballClassName`，樣式在 `css/style.css`）：
 
 - 撞到殺牌：`.ball.kill`，綠底
-- 已開出且命中：維持 `.ball.hit` 黃底；若同時撞殺牌，再加綠框（`.ball.hit.kill`）
+- 保牌：`.ball.keep`，藍底
+- 已開出且命中：維持 `.ball.hit` 黃底；若同時撞殺牌，再加綠框（`.ball.hit.kill`）；若同時是保牌，再加藍框（`.ball.hit.keep`）
+- 同時殺牌又保牌：綠底＋藍框（`.ball.kill.keep`）
 - 開獎球 `draw`：**不加**撞號樣式
 - 套用在**擂台、選號、紀錄**（含三顆選號）
 
@@ -144,7 +147,7 @@ BASE=http://localhost:50065/ python3 tests/e2e_sync.py
 
 ### `sw.js`
 
-- `VERSION` 目前 `v36`。程式走快取優先；`data/` 裡會常更新的 JSON 走網路優先。
+- `VERSION` 目前 `v37`。程式走快取優先；`data/` 裡會常更新的 JSON 走網路優先。
 - `FILES` 目前預先快取：`index.html`、`css/style.css`、上表那些 `js/*.js`、`manifest.webmanifest`、圖示、以及 `data/history.json`、`data/results.json`、`data/k3km8000_picks.json`、`data/lehe_picks.json`。
 - 網路優先的動態檔：`results.json`、`arena_picks.json`、`k3km8000_picks.json`、`lehe_picks.json`、`today_picks.json`、`three_picks.json`。
 

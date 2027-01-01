@@ -864,6 +864,26 @@ export function killAllOnDate(date, entries, drawMap, kmByIssue = {}) {
   return killPicks(e.picks, prev?.numbers || [], km).all;
 }
 
+/**
+ * 某一期的保牌號碼：冷熱混合（原版）選到，且鄰號、區間均衡、共現模型（原版）至少一個也選到。
+ */
+export function keepPicks(picks) {
+  const base = new Set(uniqSort(picks?.o_hotcold));
+  const others = new Set([
+    ...uniqSort(picks?.neighbor),
+    ...uniqSort(picks?.balance),
+    ...uniqSort(picks?.o_cooc),
+  ]);
+  return uniqSort([...base].filter(n => others.has(n)));
+}
+
+/** 該日擂台選號的保牌清單。沒有擂台選號時回空陣列。 */
+export function keepAllOnDate(date, entries) {
+  const e = (entries || []).find(x => x && x.drawDate === date && x.picks && Object.keys(x.picks).length);
+  if (!e) return [];
+  return keepPicks(e.picks);
+}
+
 /** 開獎後：殺中（沒開）與破功（開出來）的號碼。 */
 export function killOutcome(nums, draw) {
   const list = uniqSort(nums);
@@ -948,6 +968,7 @@ export function killHistory(entries, drawMap, kmByIssue = {}, limit = 10) {
       issue,
       draw: nums,
       kill,
+      keep: keepPicks(e.picks),
       outcomes: {
         prev: killOutcome(kill.prev, nums),
         zero: killOutcome(kill.zero, nums),
