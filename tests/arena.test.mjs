@@ -754,6 +754,11 @@ console.log('kill rand ok');
   assert.deepEqual(bt.voteTiers, vt);
   assert.deepEqual(bt.killStats, ks);
   assert.deepEqual(bt.keepStats, kps);
+  // evalExtraDist：樣本 < 30 不算校正 p；>= 30 算 z 與 Holm 校正 p
+  const smallEv = A.evalExtraDist(A.coreDist(bt.dist), [10, 5, 2, 0, 0], 30);
+  assert.equal(smallEv.adjMin, null);
+  const nkEv = A.evalExtraDist(A.coreDist(A.settleEntries(rd('arena_picks.json').entries, map).dist), A.championNoKillHistory(rd('arena_picks.json').entries, map, rd('k3km8000_picks.json').picks).dist, 30);
+  assert.ok(nkEv.n >= 30 && Number.isFinite(nkEv.z) && nkEv.adjMin !== null && nkEv.adjMin >= 0 && nkEv.adjMin <= 1);
 }
 console.log('champion & focus & vote & kill & keep stats ok');
 
