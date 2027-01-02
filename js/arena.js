@@ -472,7 +472,7 @@ export function backtestArena(chrono, warm = WARMUP, kmByIssue = {}) {
         const { n, hit } = keepPartnerAcc[p.id];
         return [p.id, { n, hit, rate: n ? hit / n : null }];
       }));
-      const wheel = keepAnchorWheelPicks(picks, topIds, kp.all, keepShadesOf(picks, curRates));
+      const wheel = keepAnchorWheelPicks(picks, topIds, kp.all, keepShadesOf(picks, curRates), nums.slice(0, i));
       if (wheel) addWheelDay(wheelAcc, wheel, draw);
     }
     // 2. 今日重點（前 3 高票）、票數分層、殺牌準度、保牌準度
@@ -744,11 +744,23 @@ export function top3ConsensusPicks(picks, top3Ids, killAll = []) {
   }
   return sortNum(chosen);
 }
+function coocCountsFor(anchor, pastDraws, window = 300) {
+  const cnt = new Array(40).fill(0);
+  if (!Array.isArray(pastDraws) || !pastDraws.length) return cnt;
+  const start = window > 0 ? Math.max(0, pastDraws.length - window) : 0;
+  for (let i = start; i < pastDraws.length; i++) {
+    const nums = Array.isArray(pastDraws[i]) ? pastDraws[i] : pastDraws[i]?.numbers;
+    if (!Array.isArray(nums) || !nums.includes(anchor)) continue;
+    for (const x of nums) if (x !== anchor && x >= 1 && x <= 39) cnt[x]++;
+  }
+  return cnt;
+}
 /**
  * 保牌一膽拖四（二合 4 注，NT$100）：取最強（最深色）的 1 顆「保牌扣殺牌」當膽，
- * 拖近 N 期前 5 強非殺牌得票最高的前 4 碼。沒有保牌扣殺牌時回傳 null。
+ * 有提供歷史開獎 pastDraws 時，拖近 300 期最常與膽碼一起開出的非殺牌前 4 碼；
+ * 沒有 pastDraws 時退回近 N 期前 5 強非殺牌得票最高的前 4 碼。沒有保牌扣殺牌時回傳 null。
  */
-export function keepAnchorWheelPicks(picks, top5Ids, killAll = [], keepShades = null) {
+export function keepAnchorWheelPicks(picks, top5Ids, killAll = [], keepShades = null, pastDraws = null, { coocWindow = 300 } = {}) {
   const cleanKeep = keepSignalOf(picks, killAll).cleanKeep;
   if (!cleanKeep.length) return null;
   const killSet = new Set(killAll || []);
@@ -764,7 +776,11 @@ export function keepAnchorWheelPicks(picks, top5Ids, killAll = [], keepShades = 
   const allCounts = pickCounts(picks || {});
   const shadeOf = n => +(keepShades?.[n] || 0);
   const anchor = cleanKeep.slice().sort((a, b) => (shadeOf(b) - shadeOf(a)) || (topVotes[b] - topVotes[a]) || ((allCounts[b] || 0) - (allCounts[a] || 0)) || (a - b))[0];
-  const rank = list => list.slice().sort((a, b) => (topVotes[b] - topVotes[a]) || ((allCounts[b] || 0) - (allCounts[a] || 0)) || (a - b));
+  const useCooc = Array.isArray(pastDraws) && pastDraws.length > 0;
+  const cooc = useCooc ? coocCountsFor(anchor, pastDraws, coocWindow) : null;
+  const rank = useCooc
+    ? list => list.slice().sort((a, b) => (cooc[b] - cooc[a]) || (a - b))
+    : list => list.slice().sort((a, b) => (topVotes[b] - topVotes[a]) || ((allCounts[b] || 0) - (allCounts[a] || 0)) || (a - b));
   const dragPool = rank(ALL.filter(n => !killSet.has(n) && n !== anchor));
   const drag = dragPool.slice(0, PICK_N);
   if (drag.length < PICK_N) {
@@ -1040,9 +1056,11 @@ export function top3ConsensusHistory(entries, drawMap, kmByIssue = {}, { days = 
 /**
  * 追蹤「保牌一膽拖四」（二合 4 注，NT$100）的實戰戰績：只在有「保牌扣殺牌」的日子出手。
  */
-export function keepAnchorWheelHistory(entries, drawMap, kmByIssue = {}, { days = CHAMP_DAYS, settings = LEHE_DEFAULT } = {}) {
+export function keepAnchorWheelHistory(entries, drawMap, kmByIssue = {}, { days = CHAMP_DAYS, settings = LEHE_DEFAULT, coocWindow = 300 } = {}) {
   const done = (entries || []).filter(e => e && entryCounts(e) && drawMap.get(e.drawDate))
     .sort((a, b) => (a.drawDate < b.drawDate ? -1 : 1));
+  const allDraws = [...drawMap.values()].filter(d => d?.date && Array.isArray(d.numbers))
+    .sort((a, b) => (a.date < b.date ? -1 : 1));
   const acc = emptyWheelAcc();
   const rows = [];
   for (let i = 0; i < done.length; i++) {
@@ -1056,7 +1074,8 @@ export function keepAnchorWheelHistory(entries, drawMap, kmByIssue = {}, { days 
     const killAll = killPicks(e.picks, prev?.numbers || [], km).all;
     const top5Ids = ch.rows.slice(0, 5).map(r => r.id);
     const shades = keepShadesOf(e.picks, keepPartnerRates(e.drawDate, done.slice(0, i), drawMap));
-    const wheel = keepAnchorWheelPicks(e.picks, top5Ids, killAll, shades);
+    const pastDraws = allDraws.filter(d => d.date < e.drawDate);
+    const wheel = keepAnchorWheelPicks(e.picks, top5Ids, killAll, shades, pastDraws, { coocWindow });
     if (!wheel) continue;
     const res = addWheelDay(acc, wheel, draw.numbers);
     if (res) {
