@@ -320,7 +320,7 @@ console.log('week champion ok');
 }
 console.log('arena stats ok');
 
-// 殺牌：上期開過、擂台 0 票、KM 與擂台撞號、兩個短期趨勢都選
+// 殺牌：上期開過、擂台 0 票、KM 與擂台撞號、短期趨勢撞號
 {
   const picks = {
     a: [1, 2, 3, 4], b: [1, 2, 5, 6], c: [1, 7, 8, 9], d: [10, 11, 12, 13],
@@ -344,8 +344,12 @@ console.log('arena stats ok');
   assert.ok(kt.all.includes(18) && kt.all.includes(22));
   assert.deepEqual(kt.all, [...new Set([...kt.prev, ...kt.zero, ...kt.kmOverlap, ...kt.trendOverlap])].sort((a, b) => a - b));
   assert.deepEqual(A.trendOverlapOf({ momentum: [3, 9, 12, 20], o_trend: [9, 20, 21, 22] }), [9, 20]);
+  assert.deepEqual(A.trendOverlapOf({ momentum: [3, 9, 12, 20], o_cooc: [12, 20, 21, 22] }), [12, 20]);
+  assert.deepEqual(A.trendOverlapOf({ o_trend: [9, 20, 21, 22], o_votes: [20, 22, 30, 31] }), [20, 22]);
+  assert.deepEqual(A.trendOverlapOf({ momentum: [3, 9, 12, 20], o_trend: [9, 20, 21, 22], o_cooc: [12, 30, 31, 32], o_votes: [21, 33, 34, 35] }), [9, 12, 20, 21]);
   assert.deepEqual(A.trendOverlapOf({}), []);
   assert.deepEqual(A.keepPicks({ o_hotcold: [4, 8, 12, 20], neighbor: [8, 9, 10, 11], balance: [1, 2, 3, 4], o_cooc: [20, 21, 22, 23] }), [4, 8, 20]);
+  assert.deepEqual(A.keepPicks({ o_hotcold: [4, 8, 12, 20], dropprev: [12, 30, 31, 32] }), [12]);
   assert.deepEqual(A.keepPicks({ o_hotcold: [4, 8, 12, 20], neighbor: [1, 2, 3, 5] }), []);
   assert.deepEqual(A.keepPicks({}), []);
   assert.deepEqual(A.keepPartnerOverlap({ o_hotcold: [4, 8, 12, 20], neighbor: [8, 9, 10, 11] }, 'neighbor'), [8]);
@@ -372,6 +376,15 @@ console.log('arena stats ok');
   });
   assert.equal(shades[5], 4);
   assert.ok(A.keepRateLegendText(allRates).includes('顏色越深命中率越高'));
+  assert.ok(A.keepRateLegendText({ ...allRates, dropprev: { n: 28, hit: 8, rate: 8 / 28 } }).includes('扣上期擂台高票'));
+  const four = A.keepPartnerShadeLevels({
+    dropprev: { n: 28, hit: 8, rate: 8 / 28 },
+    balance: { n: 15, hit: 6, rate: 0.4 },
+    neighbor: { n: 17, hit: 7, rate: 7 / 17 },
+    o_cooc: { n: 8, hit: 4, rate: 0.5 },
+  });
+  assert.equal(four.dropprev, 1);
+  assert.ok(four.balance > four.dropprev && four.neighbor > four.dropprev && four.o_cooc > four.dropprev);
 
   const drawn = A.killOutcome([1, 4, 18], [4, 14, 15, 16, 17]);
   assert.deepEqual(drawn.broke, [4]);
@@ -424,7 +437,7 @@ console.log('arena stats ok');
   assert.ok(k24.kmReady);
   assert.ok(k24.kmOverlap.every(n => km['115310'].includes(n) && counts[n] >= 3));
   assert.deepEqual(k24.trendOverlap, A.trendOverlapOf(e24.picks));
-  assert.ok(k24.trendOverlap.every(n => e24.picks.momentum.includes(n) && e24.picks.o_trend.includes(n)));
+  assert.ok(k24.trendOverlap.every(n => A.KILL_PAIRS.some(([a, b]) => e24.picks[a].includes(n) && e24.picks[b].includes(n))));
   assert.deepEqual(k24.all, [...new Set([...k24.prev, ...k24.zero, ...k24.kmOverlap, ...k24.trendOverlap])].sort((a, b) => a - b));
 
   const e23 = entries.find(x => x.drawDate === '2026-12-23');
@@ -476,7 +489,7 @@ console.log('arena stats ok');
   assert.deepEqual(h24.kill, k24);
   assert.deepEqual(h24.keep, A.keepPicks(e24.picks));
   assert.ok(h24.keep.every(n => e24.picks.o_hotcold.includes(n)));
-  assert.ok(h24.keep.every(n => e24.picks.neighbor.includes(n) || e24.picks.balance.includes(n) || e24.picks.o_cooc.includes(n)));
+  assert.ok(h24.keep.every(n => A.KEEP_PARTNERS.some(p => (e24.picks[p.id] || []).includes(n))));
   for (const item of [hist[0], h24]) {
     for (const key of ['prev', 'zero', 'kmOverlap', 'trendOverlap', 'all']) {
       assert.deepEqual(item.outcomes[key], A.killOutcome(item.kill[key], item.draw));
@@ -693,6 +706,7 @@ console.log('kill rand ok');
   const kps = A.keepStats(entries, map, rd('k3km8000_picks.json').picks);
   assert.ok(kps.all.days > 0 && kps.all.total >= kps.clean.total);
   assert.ok(kps.clean.days > 0 && kps.clean.hit <= kps.clean.total);
+  assert.ok(kps.dropprev && kps.dropprev.total >= 0);
 
   // 冠軍避殺牌（優先補保牌）與出手訊號
   const cnk = A.championNoKillHistory(entries, map, rd('k3km8000_picks.json').picks);

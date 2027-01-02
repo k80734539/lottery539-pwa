@@ -21,7 +21,7 @@ const prev = [4, 14, 15, 16, 17];
   assert.ok(html.includes('今日殺牌'));
   assert.ok(html.includes('上期開過'));
   assert.ok(html.includes('擂台 0 票'));
-  assert.ok(html.includes('兩個短期趨勢都選'));
+  assert.ok(html.includes('短期趨勢撞號'));
   assert.ok(html.includes('保牌（2 顆）'));
   assert.ok(html.includes(KEEP_OVERLAP_LEGEND));
   assert.ok(html.includes('跟鄰號撞號'));
@@ -50,7 +50,7 @@ const prev = [4, 14, 15, 16, 17];
   assert.ok(latestHtml.includes('上一期殺牌'));
   assert.ok(latestHtml.includes('上期開過'));
   assert.ok(latestHtml.includes('擂台 0 票'));
-  assert.ok(latestHtml.includes('兩個短期趨勢都選'));
+  assert.ok(latestHtml.includes('短期趨勢撞號'));
   assert.ok(latestHtml.includes('保牌'));
   assert.ok(latestHtml.includes(KEEP_OVERLAP_LEGEND));
   assert.equal(latestHtml.includes('KM 與擂台撞號'), latest.kill.kmReady);
@@ -61,7 +61,7 @@ const prev = [4, 14, 15, 16, 17];
   const histHtml = killHistBlockHtml(h24);
   assert.ok(histHtml.includes('KM 與擂台撞號'));
   assert.ok(histHtml.includes(`（${h24.kill.kmOverlap.length} 顆）`));
-  assert.ok(histHtml.includes('兩個短期趨勢都選'));
+  assert.ok(histHtml.includes('短期趨勢撞號'));
   assert.equal(histHtml.includes('KM 尚未報號'), false);
 }
 
@@ -84,7 +84,7 @@ const prev = [4, 14, 15, 16, 17];
   assert.ok(src.includes("balls(d.numbers, { small: true, draw: true })"));
   assert.ok(src.includes("balls(draw.numbers, { small: true, draw: true })"));
   const sw = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.ok(sw.includes("const VERSION = 'v42'"));
+  assert.ok(sw.includes("const VERSION = 'v43'"));
   assert.ok(sw.includes('js/kill-view.js'));
 }
 
@@ -172,8 +172,8 @@ const prev = [4, 14, 15, 16, 17];
   assert.ok(killLegendHtml(false).includes(KILL_OVERLAP_LEGEND));
   assert.ok(killLegendHtml(true).includes(KILL_OVERLAP_LEGEND_SETTLED));
   assert.ok(killLegendHtml(false).includes(KEEP_OVERLAP_LEGEND));
-  assert.ok(killLegendHtml(false, { neighbor: { n: 17, hit: 7, rate: 7 / 17 }, balance: { n: 15, hit: 6, rate: 0.4 }, o_cooc: { n: 8, hit: 4, rate: 0.5 } }).includes('顏色越深命中率越高'));
-  assert.equal(KEEP_OVERLAP_LEGEND, '藍色：保牌，冷熱混合（原版）跟鄰號／區間均衡／共現模型（原版）撞號');
+  assert.ok(killLegendHtml(false, { neighbor: { n: 17, hit: 7, rate: 7 / 17 }, balance: { n: 15, hit: 6, rate: 0.4 }, o_cooc: { n: 8, hit: 4, rate: 0.5 }, dropprev: { n: 28, hit: 8, rate: 8 / 28 } }).includes('扣上期擂台高票'));
+  assert.equal(KEEP_OVERLAP_LEGEND, '藍色：保牌，冷熱混合（原版）跟鄰號／區間均衡／共現模型（原版）／扣上期擂台高票撞號');
 }
 
 {

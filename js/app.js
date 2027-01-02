@@ -1098,7 +1098,7 @@ function killStatsTableHtml(st) {
   const rows = [
     ['上期開過', st.prev],
     ['擂台 0 票', st.zero],
-    ['兩個短期趨勢都選', st.trendOverlap],
+    ['短期趨勢撞號', st.trendOverlap],
     ['KM 與擂台撞號', st.kmOverlap],
     ['全部合併', st.all],
   ];
@@ -1112,6 +1112,7 @@ function keepStatsTableHtml(st) {
     ['冷熱(原版)＋鄰號', st.neighbor],
     ['冷熱(原版)＋區間均衡', st.balance],
     ['冷熱(原版)＋共現(原版)', st.o_cooc],
+    ['冷熱(原版)＋扣上期擂台高票', st.dropprev],
     ['合併保牌', st.all],
     ['保牌扣殺牌', st.clean],
   ];
