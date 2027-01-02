@@ -754,6 +754,20 @@ console.log('kill rand ok');
   assert.ok(!wh.drag.includes(13) && !wh.drag.includes(21));
   assert.equal(wh.pairs.length, 4);
   assert.equal(A.keepAnchorWheelPicks({ o_hotcold: [1, 2, 3, 4], neighbor: [1, 5, 6, 7] }, ['neighbor'], [1]), null);
+  const whCooc = A.keepAnchorWheelPicks(
+    { o_hotcold: [12, 13, 14, 15], neighbor: [12, 13, 20, 21], balance: [20, 22, 23, 24] },
+    ['neighbor', 'balance'],
+    [21, 30],
+    { 12: 2, 13: 4 },
+    [
+      [13, 30, 31, 32, 33],
+      [13, 30, 31, 32, 34],
+      [13, 31, 35, 36, 37],
+      [1, 2, 3, 4, 5],
+    ],
+  );
+  assert.equal(whCooc.anchor, 13);
+  assert.deepEqual(whCooc.drag, [31, 32, 33, 34], '共現拖碼應避開殺牌 30，依共現次數挑前 4 碼');
 
   const t3h = A.top3ConsensusHistory(entries, map, rd('k3km8000_picks.json').picks);
   assert.equal(t3h.days, settledCount - A.CHAMP_DAYS);

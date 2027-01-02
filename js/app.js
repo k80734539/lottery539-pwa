@@ -751,9 +751,9 @@ function comboPicksCard(date, localEntry) {
   const top5Ids = ch.rows.slice(0, 5).map(r => r.id);
   const p3 = A.top3ConsensusPicks(e.picks, top3Ids, killAll);
   const p3Combos = A.pairCombos(p3);
-  const wheel = A.keepAnchorWheelPicks(e.picks, top5Ids, killAll, keepAll);
+  const wheel = A.keepAnchorWheelPicks(e.picks, top5Ids, killAll, keepAll, drawChrono.filter(d => d.date < date));
   const wheelHtml = wheel
-    ? `<div class="small-print">取最強藍底保牌當「膽」，拖近 ${ch.dates.length} 期前 5 強非殺牌前 4 碼（共 4 注二合・NT$100）。</div>
+    ? `<div class="small-print">取最強藍底保牌當「膽」，拖近 300 期最常一起開出的非殺牌前 4 碼（共 4 注二合・NT$100）。</div>
       <div class="row between" style="margin-top:6px"><span class="row" style="gap:6px"><span class="small-print">膽</span>${strategyBallsHtml([wheel.anchor], { small: true, kill: killAll, keep: keepAll })}<span class="small-print">拖</span>${strategyBallsHtml(wheel.drag, { small: true, kill: killAll, keep: keepAll })}</span>
         <button class="small" data-act="copynums" data-nums="${wheel.pairs.map(A.fmtCombo).join('\n')}">📋 複製</button></div>
       <div class="row" style="flex-wrap:wrap;gap:6px 4px;margin-top:6px">${wheel.pairs.map(c => `<span class="tag" style="font-size:15px;padding:4px 10px">${A.fmtCombo(c)}</span>`).join('')}</div>`
@@ -959,7 +959,7 @@ function btLeaderCard(bt) {
     ${cnk && cnk.sets ? `<div class="small-print astats-note">🛡️ 冠軍避殺牌模擬 6 注二合（NT$150／組）：投入 ${L.money(cnk.pairCost)}、獎金 ${L.money(cnk.pairWin)}、淨損益 <b class="${cnk.pairNet >= 0 ? 'pos' : 'neg'}">${signedMoney(cnk.pairNet)}</b>。</div>` : ''}
     ${csig && csig.sets ? `<div class="small-print astats-note">🔥 只買建議出手日模擬 6 注二合（NT$150／組）：投入 ${L.money(csig.pairCost)}、獎金 ${L.money(csig.pairWin)}、淨損益 <b class="${csig.pairNet >= 0 ? 'pos' : 'neg'}">${signedMoney(csig.pairNet)}</b>。</div>` : ''}
     ${t3 && t3.sets ? `<div class="small-print astats-note">🤝 前 3 強共識模擬 6 注二合（NT$150／組）：投入 ${L.money(t3.pairCost)}、獎金 ${L.money(t3.pairWin)}、淨損益 <b class="${t3.pairNet >= 0 ? 'pos' : 'neg'}">${signedMoney(t3.pairNet)}</b>。</div>` : ''}
-    ${kw && kw.days ? `<div class="small-print astats-note">🎯 保牌一膽拖四（4 注二合・NT$100／期）：出手 ${kw.days} 期、膽碼中 ${kw.anchorHits} 次、二合中 ${kw.pairHits} 注，投入 ${L.money(kw.cost)}、獎金 ${L.money(kw.win)}（<b class="${kw.net >= 0 ? 'pos' : 'neg'}">${signedMoney(kw.net)}</b>）。</div>` : ''}
+    ${kw && kw.days ? `<div class="small-print astats-note">🎯 保牌一膽拖四（近300期共現・NT$100／期）：出手 ${kw.days} 期、膽碼中 ${kw.anchorHits} 次、二合中 ${kw.pairHits} 注，投入 ${L.money(kw.cost)}、獎金 ${L.money(kw.win)}（<b class="${kw.net >= 0 ? 'pos' : 'neg'}">${signedMoney(kw.net)}</b>）。</div>` : ''}
     ${fc && fc.days ? `<div class="small-print astats-note">🎯 今日重點模擬二合 1 注（NT$25／期）：投入 ${L.money(fc.pairCost)}、獎金 ${L.money(fc.pairWin)}（<b class="${fc.pairNet >= 0 ? 'pos' : 'neg'}">${signedMoney(fc.pairNet)}</b>）；三合 1 注（NT$25／期）：投入 ${L.money(fc.tripCost)}、獎金 ${L.money(fc.tripWin)}（<b class="${fc.tripNet >= 0 ? 'pos' : 'neg'}">${signedMoney(fc.tripNet)}</b>）。</div>` : ''}
   </div>`;
 }
@@ -1029,7 +1029,7 @@ function wheelStatsCard() {
   const kw = A.keepAnchorWheelHistory(src, drawMap, kmPickMap(), { settings: H.DEFAULT_SETTINGS });
   if (!kw.days) {
     return `<div class="card" id="wheel-stats"><h2>🎯 保牌一膽拖四戰績（省錢版）</h2>
-      <div class="small-print">只在有「保牌扣殺牌」的日子出手，取最強藍底保牌當膽、拖近 ${A.CHAMP_DAYS} 期前 5 強非殺牌 4 碼（一天 4 注二合・NT$100）。還沒有已開獎紀錄。</div></div>`;
+      <div class="small-print">只在有「保牌扣殺牌」的日子出手，取最強藍底保牌當膽、拖近 300 期最常一起開出的非殺牌 4 碼（一天 4 注二合・NT$100）。還沒有已開獎紀錄。</div></div>`;
   }
   const recent = kw.rows.slice(0, 15);
   const histHtml = recent.map(row => `<div class="kill-hist-item">
@@ -1038,8 +1038,8 @@ function wheelStatsCard() {
     <div class="row" style="margin:6px 0 4px"><span class="small-print">開獎</span>${balls(row.draw, { small: true, draw: true })}</div>
     <div class="row" style="gap:6px"><span class="small-print">膽</span>${balls([row.anchor], { small: true, hit: row.anchorHit ? [row.anchor] : [] })}<span class="small-print">拖</span>${balls(row.drag, { small: true, hit: row.hitDrags })}</div>
   </div>`).join('');
-  return `<div class="card" id="wheel-stats"><h2>🎯 保牌一膽拖四戰績（4 注二合・NT$100）</h2>
-    <div class="small-print">只在有「保牌扣殺牌」的日子出手，取最強 1 顆保牌當膽，拖近 ${A.CHAMP_DAYS} 期前 5 強非殺牌前 4 碼。</div>
+  return `<div class="card" id="wheel-stats"><h2>🎯 保牌一膽拖四戰績（近300期共現・NT$100）</h2>
+    <div class="small-print">只在有「保牌扣殺牌」的日子出手，取最強 1 顆保牌當膽，拖近 300 期最常一起開出的非殺牌前 4 碼。</div>
     <div class="tiles" style="margin-top:8px">
       <div class="tile">出手期數<b>${kw.days} 期</b></div>
       <div class="tile">膽碼命中<b>${kw.anchorHits}/${kw.days}（${Math.round(kw.anchorHits / kw.days * 100)}%）</b></div>
