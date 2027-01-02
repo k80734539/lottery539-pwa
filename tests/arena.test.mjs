@@ -8,7 +8,7 @@ const map = L.buildDrawMap(rd('history.json').draws, rd('results.json').draws, {
 const chrono = L.drawsChrono(map);
 const nums = chrono.map(d => d.numbers);
 assert.ok(chrono.length >= 1352);
-assert.equal(A.ARENA.length, 27); assert.equal(A.BASE_IDS.length, 12); assert.equal(A.ORIG_IDS.length, 8); assert.equal(A.EXTRA_IDS.length, 2); assert.equal(A.KILL_IDS.length, 5);
+assert.equal(A.ARENA.length, 28); assert.equal(A.BASE_IDS.length, 12); assert.equal(A.ORIG_IDS.length, 8); assert.equal(A.EXTRA_IDS.length, 2); assert.equal(A.KILL_IDS.length, 6);
 assert.equal(A.nameOf('dropprev'), '扣上期擂台高票');
 assert.equal(A.nameOf('coldnear'), '超冷2＋鄰號高票2');
 assert.equal(A.nameOf('killrand'), '刪去＋隨機');
@@ -16,9 +16,10 @@ assert.equal(A.nameOf('killvote'), '刪去＋高票');
 assert.equal(A.nameOf('killhot'), '刪去＋近期熱號');
 assert.equal(A.nameOf('killcold'), '刪去＋遺漏回補');
 assert.equal(A.nameOf('killnear'), '刪去＋上期鄰號');
+assert.equal(A.nameOf('killkeep'), '保牌＋刪去高票');
 assert.equal(A.CORE.length, 22); assert.equal(A.CORE_IDS.length, 22);
 assert.ok(A.KILL_IDS.every(id => !A.CORE_IDS.includes(id)));
-assert.deepEqual(A.coreDist({ random: [1], killrand: [2], killvote: [4], hot30: [3] }), { random: [1], hot30: [3] });
+assert.deepEqual(A.coreDist({ random: [1], killrand: [2], killvote: [4], killkeep: [5], hot30: [3] }), { random: [1], hot30: [3] });
 
 // 理論分布
 assert.ok(Math.abs(A.P4.reduce((a, b) => a + b) - 1) < 1e-12);
@@ -682,18 +683,38 @@ console.log('kill rand ok');
   const kr = A.killReplayStats(entries, map, chrono, rd('k3km8000_picks.json').picks);
   assert.equal(JSON.stringify(entries), snapshot, '回推不改寫原本紀錄');
   assert.equal(kr.days, settledCount);
-  assert.equal(kr.rows.length, 5);
+  assert.equal(kr.rows.length, 6);
   for (const r of kr.rows) {
     assert.equal(r.n, settledCount);
     assert.equal(r.dist.reduce((a, b) => a + b, 0), settledCount);
   }
+
+  // 保牌準度統計
+  const kps = A.keepStats(entries, map, rd('k3km8000_picks.json').picks);
+  assert.ok(kps.all.days > 0 && kps.all.total >= kps.clean.total);
+  assert.ok(kps.clean.days > 0 && kps.clean.hit <= kps.clean.total);
+
+  // 冠軍避殺牌
+  const cnk = A.championNoKillHistory(entries, map, rd('k3km8000_picks.json').picks);
+  assert.equal(cnk.days, settledCount - A.CHAMP_DAYS);
+  assert.equal(cnk.dist.reduce((a, b) => a + b, 0), cnk.sets);
+  const nkUnit = A.championNoKillPicks(
+    { o_hotcold: [1, 2, 3, 4], neighbor: [5, 6, 7, 8], balance: [5, 9, 10, 11] },
+    'o_hotcold',
+    ['neighbor', 'balance'],
+    [1, 3, 6],
+  );
+  assert.deepEqual(nkUnit.removed, [1, 3]);
+  assert.deepEqual(nkUnit.picks, [2, 4, 5, 7]);
+  assert.ok(nkUnit.picks.every(n => ![1, 3, 6].includes(n)));
 }
-// 回測內建的 champion / focus / voteTiers / killStats 與獨立函式一致（零未來資料洩漏）
+// 回測內建的 champion / championNoKill / focus / voteTiers / killStats / keepStats 與獨立函式一致（零未來資料洩漏）
 {
   const sub = chrono.slice(0, 60);
   const bt = A.backtestArena(sub, 30);
   assert.equal(bt.focus.days, 30);
   assert.equal(bt.champion.days, 30 - A.CHAMP_DAYS);
+  assert.equal(bt.championNoKill.days, 30 - A.CHAMP_DAYS);
   assert.equal(bt.voteTiers.days, 30);
   assert.equal(bt.killStats.all.n, 30);
   const synEntries = [];
@@ -708,13 +729,20 @@ console.log('kill rand ok');
     });
   }
   const ch = A.championHistory(synEntries, synMap);
+  const cnk = A.championNoKillHistory(synEntries, synMap, {});
   const fc = A.focusHistory(synEntries, synMap);
   const vt = A.voteTierStats(synEntries, synMap);
   const ks = A.killStats(synEntries, synMap, {});
+  const kps = A.keepStats(synEntries, synMap, {});
   assert.deepEqual(bt.champion, {
     days: ch.days, sets: ch.sets, totalHits: ch.totalHits, mean: ch.mean, dist: ch.dist,
     ge2: ch.ge2, pairHits: ch.pairHits, tripHits: ch.tripHits, quadHits: ch.quadHits,
     pairCost: ch.pairCost, pairWin: ch.pairWin, pairNet: ch.pairNet,
+  });
+  assert.deepEqual(bt.championNoKill, {
+    days: cnk.days, sets: cnk.sets, totalHits: cnk.totalHits, mean: cnk.mean, dist: cnk.dist,
+    ge2: cnk.ge2, pairHits: cnk.pairHits, tripHits: cnk.tripHits, quadHits: cnk.quadHits,
+    pairCost: cnk.pairCost, pairWin: cnk.pairWin, pairNet: cnk.pairNet,
   });
   assert.deepEqual(bt.focus, {
     days: fc.days, totalHits: fc.totalHits, mean: fc.mean, dist: fc.dist,
@@ -725,8 +753,10 @@ console.log('kill rand ok');
   });
   assert.deepEqual(bt.voteTiers, vt);
   assert.deepEqual(bt.killStats, ks);
+  assert.deepEqual(bt.keepStats, kps);
 }
-console.log('champion & focus & vote & kill stats ok');
+console.log('champion & focus & vote & kill & keep stats ok');
+
 
 
 
