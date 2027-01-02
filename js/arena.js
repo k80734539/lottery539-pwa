@@ -402,6 +402,32 @@ export function evaluateAll(distById, minN = 0) {
   if (!ps.length) return { rows, m: 0, detect: null, n };
   return { rows, m: ps.length, detect, n };
 }
+/** 單一額外 4 碼策略（如冠軍、冠軍避殺牌）併入 coreDist 做與 evaluateAll 同公式的 z 與 Holm 校正 p。 */
+export function evalExtraDist(coreDistMap, extraDist, minN = 30) {
+  const target = statsFromDist(extraDist || [0, 0, 0, 0, 0]);
+  const rows = [
+    ...CORE_IDS.filter(id => coreDistMap?.[id]).map(id => statsFromDist(coreDistMap[id])),
+    target,
+  ];
+  const ps = []; const idx = [];
+  rows.forEach((r, i) => {
+    if (r.n < minN) return;
+    ps.push(r.pZ); idx.push([i, 'z']);
+    if (r.pChi !== null) { ps.push(r.pChi); idx.push([i, 'chi']); }
+  });
+  const adj = holm(ps);
+  adj.forEach((a, k) => { const [i, t] = idx[k]; if (t === 'z') rows[i].adjZ = a; else rows[i].adjChi = a; });
+  const adjMin = target.n < minN ? null : Math.min(target.adjZ ?? 1, target.adjChi ?? 1);
+  return {
+    ...target,
+    adjZ: target.adjZ ?? null,
+    adjChi: target.adjChi ?? null,
+    adjMin,
+    sig: adjMin !== null && adjMin < 0.05,
+    better: adjMin !== null && adjMin < 0.05 && target.mean > MEAN4,
+    m: ps.length,
+  };
+}
 export function verdictText(ev, minN = 30) {
   if (!ev.n || ev.n < minN) return { kind: 'small', text: `樣本只有 ${ev.n} 期，太少了，無法判斷任何策略是否比隨機好。` };
   const better = ev.rows.filter(r => r.better), worse = ev.rows.filter(r => r.worse);
