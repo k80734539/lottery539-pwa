@@ -721,8 +721,36 @@ console.log('kill rand ok');
   assert.deepEqual(nkKeep.picks, [2, 3, 4, 12]);
   assert.deepEqual(A.keepSignalOf({ o_hotcold: [12, 13, 14, 15], neighbor: [12, 13, 20, 21] }, [13]), { active: true, cleanKeep: [12] });
   assert.deepEqual(A.keepSignalOf({ o_hotcold: [12, 13, 14, 15], neighbor: [12, 20, 21, 22] }, [12]), { active: false, cleanKeep: [] });
+
+  // 前 3 強共識＋保牌＋避殺牌 & 保牌一膽拖四
+  const p3 = A.top3ConsensusPicks(
+    { o_hotcold: [12, 13, 14, 15], neighbor: [12, 20, 21, 22], balance: [20, 21, 23, 24], hot30: [20, 25, 26, 27] },
+    ['neighbor', 'balance', 'hot30'],
+    [21],
+  );
+  assert.deepEqual(p3, [12, 20, 22, 23]);
+  const wh = A.keepAnchorWheelPicks(
+    { o_hotcold: [12, 13, 14, 15], neighbor: [12, 13, 20, 21], balance: [20, 22, 23, 24] },
+    ['neighbor', 'balance'],
+    [21],
+    { 12: 2, 13: 4 },
+  );
+  assert.equal(wh.anchor, 13, '取最深色保牌當膽');
+  assert.equal(wh.drag.length, 4);
+  assert.ok(!wh.drag.includes(13) && !wh.drag.includes(21));
+  assert.equal(wh.pairs.length, 4);
+  assert.equal(A.keepAnchorWheelPicks({ o_hotcold: [1, 2, 3, 4], neighbor: [1, 5, 6, 7] }, ['neighbor'], [1]), null);
+
+  const t3h = A.top3ConsensusHistory(entries, map, rd('k3km8000_picks.json').picks);
+  assert.equal(t3h.days, settledCount - A.CHAMP_DAYS);
+  assert.equal(t3h.dist.reduce((a, b) => a + b, 0), t3h.sets);
+  const kwh = A.keepAnchorWheelHistory(entries, map, rd('k3km8000_picks.json').picks);
+  assert.equal(kwh.days, cnk.signal.days);
+  assert.equal(kwh.pairs, kwh.days * 4);
+  assert.equal(kwh.cost, kwh.pairs * 25);
+  assert.equal(kwh.win, kwh.pairHits * 1125);
 }
-// 回測內建的 champion / championNoKill / championSignal / focus / voteTiers / killStats / keepStats 與獨立函式一致（零未來資料洩漏）
+// 回測內建的 champion / championNoKill / championSignal / top3Consensus / keepWheel / focus / voteTiers / killStats / keepStats 與獨立函式一致（零未來資料洩漏）
 {
   const sub = chrono.slice(0, 60);
   const bt = A.backtestArena(sub, 30);
@@ -730,6 +758,8 @@ console.log('kill rand ok');
   assert.equal(bt.champion.days, 30 - A.CHAMP_DAYS);
   assert.equal(bt.championNoKill.days, 30 - A.CHAMP_DAYS);
   assert.ok(bt.championSignal.days <= bt.championNoKill.days);
+  assert.equal(bt.top3Consensus.days, 30 - A.CHAMP_DAYS);
+  assert.equal(bt.keepWheel.days, bt.championSignal.days);
   assert.equal(bt.voteTiers.days, 30);
   assert.equal(bt.killStats.all.n, 30);
   const synEntries = [];
@@ -745,6 +775,8 @@ console.log('kill rand ok');
   }
   const ch = A.championHistory(synEntries, synMap);
   const cnk = A.championNoKillHistory(synEntries, synMap, {});
+  const t3 = A.top3ConsensusHistory(synEntries, synMap, {});
+  const kw = A.keepAnchorWheelHistory(synEntries, synMap, {});
   const fc = A.focusHistory(synEntries, synMap);
   const vt = A.voteTierStats(synEntries, synMap);
   const ks = A.killStats(synEntries, synMap, {});
@@ -760,6 +792,15 @@ console.log('kill rand ok');
     pairCost: cnk.pairCost, pairWin: cnk.pairWin, pairNet: cnk.pairNet,
   });
   assert.deepEqual(bt.championSignal, cnk.signal);
+  assert.deepEqual(bt.top3Consensus, {
+    days: t3.days, sets: t3.sets, totalHits: t3.totalHits, mean: t3.mean, dist: t3.dist,
+    ge2: t3.ge2, pairHits: t3.pairHits, tripHits: t3.tripHits, quadHits: t3.quadHits,
+    pairCost: t3.pairCost, pairWin: t3.pairWin, pairNet: t3.pairNet,
+  });
+  assert.deepEqual(bt.keepWheel, {
+    days: kw.days, pairs: kw.pairs, anchorHits: kw.anchorHits, pairHits: kw.pairHits,
+    hitDays: kw.hitDays, cost: kw.cost, win: kw.win, net: kw.net,
+  });
   assert.deepEqual(bt.focus, {
     days: fc.days, totalHits: fc.totalHits, mean: fc.mean, dist: fc.dist,
     pairDays: fc.pairDays, pairHits: fc.pairHits, tripDays: fc.tripDays, tripHits: fc.tripHits,

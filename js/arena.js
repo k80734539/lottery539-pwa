@@ -449,6 +449,9 @@ export function backtestArena(chrono, warm = WARMUP, kmByIssue = {}) {
   const champAcc = emptyChampionAcc();
   const champNkAcc = emptyChampionAcc();
   const champSigAcc = emptyChampionAcc();
+  const top3Acc = emptyChampionAcc();
+  const wheelAcc = emptyWheelAcc();
+  const keepPartnerAcc = Object.fromEntries(KEEP_PARTNERS.map(p => [p.id, { n: 0, hit: 0 }]));
   const focusAcc = emptyFocusAcc();
   const voteAcc = emptyVoteTierAcc();
   const killAcc = { prev: emptyKillAcc(), zero: emptyKillAcc(), kmOverlap: emptyKillAcc(), trendOverlap: emptyKillAcc(), all: emptyKillAcc() };
@@ -458,12 +461,19 @@ export function backtestArena(chrono, warm = WARMUP, kmByIssue = {}) {
     const picks = pickAll(nums.slice(0, i), chrono[i].date, ctx);
     const draw = nums[i];
     const kp = killPicks(picks, i > 0 ? nums[i - 1] : [], ctx.kmPicks);
-    // 1. 依開獎前已知的近 CHAMP_DAYS 期成績決定本期冠軍與冠軍避殺牌（零未來資料）
+    // 1. 依開獎前已知的近 CHAMP_DAYS 期成績決定本期冠軍、避殺牌、前3強共識、保牌膽拖（零未來資料）
     if (recentHits.length >= CHAMP_DAYS) {
       const { ids: champIds, topIds } = rankChampionInfo(CORE_IDS, recentHits, cum);
       addChampionDay(champAcc, champIds, picks, draw);
       addChampionNoKillDay(champNkAcc, champIds, topIds, picks, kp.all, draw);
       if (keepSignalOf(picks, kp.all).active) addChampionNoKillDay(champSigAcc, champIds, topIds, picks, kp.all, draw);
+      addPick4Day(top3Acc, top3ConsensusPicks(picks, topIds.slice(0, 3), kp.all), draw);
+      const curRates = Object.fromEntries(KEEP_PARTNERS.map(p => {
+        const { n, hit } = keepPartnerAcc[p.id];
+        return [p.id, { n, hit, rate: n ? hit / n : null }];
+      }));
+      const wheel = keepAnchorWheelPicks(picks, topIds, kp.all, keepShadesOf(picks, curRates));
+      if (wheel) addWheelDay(wheelAcc, wheel, draw);
     }
     // 2. 今日重點（前 3 高票）、票數分層、殺牌準度、保牌準度
     addFocusDay(focusAcc, focusCard(picks, draw));
@@ -474,6 +484,12 @@ export function backtestArena(chrono, warm = WARMUP, kmByIssue = {}) {
     addKillAcc(killAcc.trendOverlap, kp.trendOverlap, draw);
     addKillAcc(killAcc.all, kp.all, draw);
     addKeepStatsDay(keepAcc, picks, kp.all, draw);
+    const drawnSet = new Set(draw);
+    for (const p of KEEP_PARTNERS) {
+      const ov = keepPartnerOverlap(picks, p.id);
+      keepPartnerAcc[p.id].n += ov.length;
+      keepPartnerAcc[p.id].hit += ov.filter(n => drawnSet.has(n)).length;
+    }
     // 3. 更新各策略命中與滑動視窗
     const dayHit = {};
     for (const id of ARENA_IDS) {
@@ -493,6 +509,8 @@ export function backtestArena(chrono, warm = WARMUP, kmByIssue = {}) {
     champion: finishChampionAcc(champAcc),
     championNoKill: finishChampionAcc(champNkAcc),
     championSignal: finishChampionAcc(champSigAcc),
+    top3Consensus: finishChampionAcc(top3Acc),
+    keepWheel: finishWheelAcc(wheelAcc),
     focus: finishFocusAcc(focusAcc),
     voteTiers: finishVoteTierAcc(voteAcc),
     killStats: {
@@ -700,6 +718,109 @@ export function championNoKillPicks(picks, champId, topIds, killAll = []) {
   }
   return { picks: sortNum([...kept, ...added]), removed: sortNum(removed), added: sortNum(added) };
 }
+/** 近 N 期前 3 強共識＋保牌＋避殺牌：先留保牌扣殺牌，再從前 3 強非殺牌得票最高補滿 4 碼。 */
+export function top3ConsensusPicks(picks, top3Ids, killAll = []) {
+  const killSet = new Set(killAll || []);
+  const topVotes = new Array(40).fill(0);
+  for (const id of top3Ids || []) {
+    const nums = picks?.[id];
+    if (!Array.isArray(nums)) continue;
+    for (const n of new Set(nums)) {
+      const k = +n;
+      if (Number.isInteger(k) && k >= 1 && k <= 39) topVotes[k]++;
+    }
+  }
+  const allCounts = pickCounts(picks || {});
+  const rank = list => list.slice().sort((a, b) => (topVotes[b] - topVotes[a]) || ((allCounts[b] || 0) - (allCounts[a] || 0)) || (a - b));
+  const cleanKeep = rank(keepSignalOf(picks, killAll).cleanKeep);
+  const chosen = cleanKeep.slice(0, PICK_N);
+  if (chosen.length < PICK_N) {
+    const pool = rank(ALL.filter(n => !killSet.has(n) && !chosen.includes(n)));
+    chosen.push(...pool.slice(0, PICK_N - chosen.length));
+  }
+  if (chosen.length < PICK_N) {
+    const fallback = rank(ALL.filter(n => !chosen.includes(n)));
+    chosen.push(...fallback.slice(0, PICK_N - chosen.length));
+  }
+  return sortNum(chosen);
+}
+/**
+ * 保牌一膽拖四（二合 4 注，NT$100）：取最強（最深色）的 1 顆「保牌扣殺牌」當膽，
+ * 拖近 N 期前 5 強非殺牌得票最高的前 4 碼。沒有保牌扣殺牌時回傳 null。
+ */
+export function keepAnchorWheelPicks(picks, top5Ids, killAll = [], keepShades = null) {
+  const cleanKeep = keepSignalOf(picks, killAll).cleanKeep;
+  if (!cleanKeep.length) return null;
+  const killSet = new Set(killAll || []);
+  const topVotes = new Array(40).fill(0);
+  for (const id of top5Ids || []) {
+    const nums = picks?.[id];
+    if (!Array.isArray(nums)) continue;
+    for (const n of new Set(nums)) {
+      const k = +n;
+      if (Number.isInteger(k) && k >= 1 && k <= 39) topVotes[k]++;
+    }
+  }
+  const allCounts = pickCounts(picks || {});
+  const shadeOf = n => +(keepShades?.[n] || 0);
+  const anchor = cleanKeep.slice().sort((a, b) => (shadeOf(b) - shadeOf(a)) || (topVotes[b] - topVotes[a]) || ((allCounts[b] || 0) - (allCounts[a] || 0)) || (a - b))[0];
+  const rank = list => list.slice().sort((a, b) => (topVotes[b] - topVotes[a]) || ((allCounts[b] || 0) - (allCounts[a] || 0)) || (a - b));
+  const dragPool = rank(ALL.filter(n => !killSet.has(n) && n !== anchor));
+  const drag = dragPool.slice(0, PICK_N);
+  if (drag.length < PICK_N) {
+    const fb = rank(ALL.filter(n => n !== anchor && !drag.includes(n)));
+    drag.push(...fb.slice(0, PICK_N - drag.length));
+  }
+  const sortedDrag = sortNum(drag);
+  return { anchor, drag: sortedDrag, pairs: sortedDrag.map(d => sortNum([anchor, d])) };
+}
+function addPick4Day(acc, pick4, drawNums) {
+  if (!validNumbers4(pick4)) return null;
+  const drawn = new Set(drawNums);
+  const hitNumbers = pick4.filter(n => drawn.has(n));
+  const h = hitNumbers.length;
+  const pairHits = C(h, 2), tripHits = C(h, 3), quadHits = C(h, 4);
+  acc.days++;
+  acc.sets++;
+  acc.totalHits += h;
+  acc.dist[h]++;
+  acc.pairHits += pairHits;
+  acc.tripHits += tripHits;
+  acc.quadHits += quadHits;
+  return { hits: h, hitNumbers, pairHits, tripHits, quadHits };
+}
+function emptyWheelAcc() {
+  return { days: 0, pairs: 0, anchorHits: 0, pairHits: 0, hitDays: 0 };
+}
+function addWheelDay(acc, wheel, drawNums) {
+  if (!wheel) return null;
+  const drawn = new Set(drawNums);
+  const anchorHit = drawn.has(wheel.anchor);
+  const hitDrags = wheel.drag.filter(n => drawn.has(n));
+  const pairHits = anchorHit ? hitDrags.length : 0;
+  acc.days++;
+  acc.pairs += wheel.pairs.length;
+  if (anchorHit) acc.anchorHits++;
+  acc.pairHits += pairHits;
+  if (pairHits > 0) acc.hitDays++;
+  return { anchorHit, hitDrags, pairHits };
+}
+function finishWheelAcc(acc, settings = LEHE_DEFAULT) {
+  const price = settings?.price ?? LEHE_DEFAULT.price;
+  const prizes = settings?.prizes ?? LEHE_DEFAULT.prizes;
+  const cost = acc.pairs * price;
+  const win = acc.pairHits * (prizes[2] || 0);
+  return {
+    days: acc.days,
+    pairs: acc.pairs,
+    anchorHits: acc.anchorHits,
+    pairHits: acc.pairHits,
+    hitDays: acc.hitDays,
+    cost,
+    win,
+    net: win - cost,
+  };
+}
 function emptyChampionAcc() {
   return { days: 0, sets: 0, totalHits: 0, dist: [0, 0, 0, 0, 0], pairHits: 0, tripHits: 0, quadHits: 0 };
 }
@@ -878,6 +999,79 @@ export function championNoKillHistory(entries, drawMap, kmByIssue = {}, { days =
     totalSettled: done.length,
     rows,
   };
+}
+
+/**
+ * 追蹤「近 N 期前 3 強共識＋保牌＋避殺牌」的實戰戰績。
+ */
+export function top3ConsensusHistory(entries, drawMap, kmByIssue = {}, { days = CHAMP_DAYS, settings = LEHE_DEFAULT } = {}) {
+  const done = (entries || []).filter(e => e && entryCounts(e) && drawMap.get(e.drawDate))
+    .sort((a, b) => (a.drawDate < b.drawDate ? -1 : 1));
+  const acc = emptyChampionAcc();
+  const rows = [];
+  for (let i = 0; i < done.length; i++) {
+    const ch = weekChampion(done.slice(0, i), drawMap, days);
+    if (!ch || ch.dates.length < days) continue;
+    const e = done[i];
+    const draw = drawMap.get(e.drawDate);
+    const prev = prevDrawBefore(e.drawDate, drawMap);
+    const issue = draw.issue || issueOnDate(e.drawDate, drawMap);
+    const km = kmPicksOf(issue, kmByIssue);
+    const killAll = killPicks(e.picks, prev?.numbers || [], km).all;
+    const top3Ids = ch.rows.slice(0, 3).map(r => r.id);
+    const pick4 = top3ConsensusPicks(e.picks, top3Ids, killAll);
+    const res = addPick4Day(acc, pick4, draw.numbers);
+    if (res) {
+      rows.push({
+        date: e.drawDate,
+        issue: String(draw.issue || ''),
+        draw: draw.numbers,
+        picks: e.picks,
+        top3Ids,
+        pick4,
+        ...res,
+      });
+    }
+  }
+  rows.reverse();
+  return { ...finishChampionAcc(acc, settings), windowDays: days, totalSettled: done.length, rows };
+}
+
+/**
+ * 追蹤「保牌一膽拖四」（二合 4 注，NT$100）的實戰戰績：只在有「保牌扣殺牌」的日子出手。
+ */
+export function keepAnchorWheelHistory(entries, drawMap, kmByIssue = {}, { days = CHAMP_DAYS, settings = LEHE_DEFAULT } = {}) {
+  const done = (entries || []).filter(e => e && entryCounts(e) && drawMap.get(e.drawDate))
+    .sort((a, b) => (a.drawDate < b.drawDate ? -1 : 1));
+  const acc = emptyWheelAcc();
+  const rows = [];
+  for (let i = 0; i < done.length; i++) {
+    const ch = weekChampion(done.slice(0, i), drawMap, days);
+    if (!ch || ch.dates.length < days) continue;
+    const e = done[i];
+    const draw = drawMap.get(e.drawDate);
+    const prev = prevDrawBefore(e.drawDate, drawMap);
+    const issue = draw.issue || issueOnDate(e.drawDate, drawMap);
+    const km = kmPicksOf(issue, kmByIssue);
+    const killAll = killPicks(e.picks, prev?.numbers || [], km).all;
+    const top5Ids = ch.rows.slice(0, 5).map(r => r.id);
+    const shades = keepShadesOf(e.picks, keepPartnerRates(e.drawDate, done.slice(0, i), drawMap));
+    const wheel = keepAnchorWheelPicks(e.picks, top5Ids, killAll, shades);
+    if (!wheel) continue;
+    const res = addWheelDay(acc, wheel, draw.numbers);
+    if (res) {
+      rows.push({
+        date: e.drawDate,
+        issue: String(draw.issue || ''),
+        draw: draw.numbers,
+        picks: e.picks,
+        ...wheel,
+        ...res,
+      });
+    }
+  }
+  rows.reverse();
+  return { ...finishWheelAcc(acc, settings), windowDays: days, totalSettled: done.length, rows };
 }
 
 /**
