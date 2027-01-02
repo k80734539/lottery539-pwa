@@ -772,13 +772,15 @@ console.log('kill rand ok');
   const t3h = A.top3ConsensusHistory(entries, map, rd('k3km8000_picks.json').picks);
   assert.equal(t3h.days, settledCount - A.CHAMP_DAYS);
   assert.equal(t3h.dist.reduce((a, b) => a + b, 0), t3h.sets);
+  assert.equal(t3h.signal.days, cnk.signal.days);
+  assert.equal(t3h.signal.dist.reduce((a, b) => a + b, 0), t3h.signal.sets);
   const kwh = A.keepAnchorWheelHistory(entries, map, rd('k3km8000_picks.json').picks);
   assert.equal(kwh.days, cnk.signal.days);
   assert.equal(kwh.pairs, kwh.days * 4);
   assert.equal(kwh.cost, kwh.pairs * 25);
   assert.equal(kwh.win, kwh.pairHits * 1125);
 }
-// 回測內建的 champion / championNoKill / championSignal / top3Consensus / keepWheel / focus / voteTiers / killStats / keepStats 與獨立函式一致（零未來資料洩漏）
+// 回測內建的 champion / championNoKill / championSignal / top3Consensus / top3ConsensusSignal / keepWheel / focus / voteTiers / killStats / keepStats 與獨立函式一致（零未來資料洩漏）
 {
   const sub = chrono.slice(0, 60);
   const bt = A.backtestArena(sub, 30);
@@ -787,6 +789,7 @@ console.log('kill rand ok');
   assert.equal(bt.championNoKill.days, 30 - A.CHAMP_DAYS);
   assert.ok(bt.championSignal.days <= bt.championNoKill.days);
   assert.equal(bt.top3Consensus.days, 30 - A.CHAMP_DAYS);
+  assert.equal(bt.top3ConsensusSignal.days, bt.championSignal.days);
   assert.equal(bt.keepWheel.days, bt.championSignal.days);
   assert.equal(bt.voteTiers.days, 30);
   assert.equal(bt.killStats.all.n, 30);
@@ -825,6 +828,7 @@ console.log('kill rand ok');
     ge2: t3.ge2, pairHits: t3.pairHits, tripHits: t3.tripHits, quadHits: t3.quadHits,
     pairCost: t3.pairCost, pairWin: t3.pairWin, pairNet: t3.pairNet,
   });
+  assert.deepEqual(bt.top3ConsensusSignal, t3.signal);
   assert.deepEqual(bt.keepWheel, {
     days: kw.days, pairs: kw.pairs, anchorHits: kw.anchorHits, pairHits: kw.pairHits,
     hitDays: kw.hitDays, cost: kw.cost, win: kw.win, net: kw.net,

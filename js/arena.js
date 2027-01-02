@@ -450,6 +450,7 @@ export function backtestArena(chrono, warm = WARMUP, kmByIssue = {}) {
   const champNkAcc = emptyChampionAcc();
   const champSigAcc = emptyChampionAcc();
   const top3Acc = emptyChampionAcc();
+  const top3SigAcc = emptyChampionAcc();
   const wheelAcc = emptyWheelAcc();
   const keepPartnerAcc = Object.fromEntries(KEEP_PARTNERS.map(p => [p.id, { n: 0, hit: 0 }]));
   const focusAcc = emptyFocusAcc();
@@ -464,10 +465,13 @@ export function backtestArena(chrono, warm = WARMUP, kmByIssue = {}) {
     // 1. 依開獎前已知的近 CHAMP_DAYS 期成績決定本期冠軍、避殺牌、前3強共識、保牌膽拖（零未來資料）
     if (recentHits.length >= CHAMP_DAYS) {
       const { ids: champIds, topIds } = rankChampionInfo(CORE_IDS, recentHits, cum);
+      const sigActive = keepSignalOf(picks, kp.all).active;
       addChampionDay(champAcc, champIds, picks, draw);
       addChampionNoKillDay(champNkAcc, champIds, topIds, picks, kp.all, draw);
-      if (keepSignalOf(picks, kp.all).active) addChampionNoKillDay(champSigAcc, champIds, topIds, picks, kp.all, draw);
-      addPick4Day(top3Acc, top3ConsensusPicks(picks, topIds.slice(0, 3), kp.all), draw);
+      if (sigActive) addChampionNoKillDay(champSigAcc, champIds, topIds, picks, kp.all, draw);
+      const p3 = top3ConsensusPicks(picks, topIds.slice(0, 3), kp.all);
+      addPick4Day(top3Acc, p3, draw);
+      if (sigActive) addPick4Day(top3SigAcc, p3, draw);
       const curRates = Object.fromEntries(KEEP_PARTNERS.map(p => {
         const { n, hit } = keepPartnerAcc[p.id];
         return [p.id, { n, hit, rate: n ? hit / n : null }];
@@ -510,6 +514,7 @@ export function backtestArena(chrono, warm = WARMUP, kmByIssue = {}) {
     championNoKill: finishChampionAcc(champNkAcc),
     championSignal: finishChampionAcc(champSigAcc),
     top3Consensus: finishChampionAcc(top3Acc),
+    top3ConsensusSignal: finishChampionAcc(top3SigAcc),
     keepWheel: finishWheelAcc(wheelAcc),
     focus: finishFocusAcc(focusAcc),
     voteTiers: finishVoteTierAcc(voteAcc),
@@ -1024,6 +1029,7 @@ export function top3ConsensusHistory(entries, drawMap, kmByIssue = {}, { days = 
   const done = (entries || []).filter(e => e && entryCounts(e) && drawMap.get(e.drawDate))
     .sort((a, b) => (a.drawDate < b.drawDate ? -1 : 1));
   const acc = emptyChampionAcc();
+  const sigAcc = emptyChampionAcc();
   const rows = [];
   for (let i = 0; i < done.length; i++) {
     const ch = weekChampion(done.slice(0, i), drawMap, days);
@@ -1036,7 +1042,9 @@ export function top3ConsensusHistory(entries, drawMap, kmByIssue = {}, { days = 
     const killAll = killPicks(e.picks, prev?.numbers || [], km).all;
     const top3Ids = ch.rows.slice(0, 3).map(r => r.id);
     const pick4 = top3ConsensusPicks(e.picks, top3Ids, killAll);
+    const sig = keepSignalOf(e.picks, killAll);
     const res = addPick4Day(acc, pick4, draw.numbers);
+    if (sig.active) addPick4Day(sigAcc, pick4, draw.numbers);
     if (res) {
       rows.push({
         date: e.drawDate,
@@ -1045,12 +1053,19 @@ export function top3ConsensusHistory(entries, drawMap, kmByIssue = {}, { days = 
         picks: e.picks,
         top3Ids,
         pick4,
+        signal: sig.active,
         ...res,
       });
     }
   }
   rows.reverse();
-  return { ...finishChampionAcc(acc, settings), windowDays: days, totalSettled: done.length, rows };
+  return {
+    ...finishChampionAcc(acc, settings),
+    signal: finishChampionAcc(sigAcc, settings),
+    windowDays: days,
+    totalSettled: done.length,
+    rows,
+  };
 }
 
 /**
