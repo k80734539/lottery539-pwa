@@ -469,7 +469,7 @@ export function backtestArena(chrono, warm = WARMUP, kmByIssue = {}) {
       addChampionDay(champAcc, champIds, picks, draw);
       addChampionNoKillDay(champNkAcc, champIds, topIds, picks, kp.all, draw);
       if (sigActive) addChampionNoKillDay(champSigAcc, champIds, topIds, picks, kp.all, draw);
-      const p3 = top3ConsensusPicks(picks, topIds.slice(0, 3), kp.all);
+      const p3 = top3ConsensusPicks(picks, topIds.slice(0, 3), kp.all, nums.slice(0, i));
       addPick4Day(top3Acc, p3, draw);
       if (sigActive) addPick4Day(top3SigAcc, p3, draw);
       const curRates = Object.fromEntries(KEEP_PARTNERS.map(p => {
@@ -723,8 +723,27 @@ export function championNoKillPicks(picks, champId, topIds, killAll = []) {
   }
   return { picks: sortNum([...kept, ...added]), removed: sortNum(removed), added: sortNum(added) };
 }
-/** 近 N 期前 3 強共識＋保牌＋避殺牌：先留保牌扣殺牌，再從前 3 強非殺牌得票最高補滿 4 碼。 */
-export function top3ConsensusPicks(picks, top3Ids, killAll = []) {
+function coocCountsFor(anchors, pastDraws, window = 300) {
+  const cnt = new Array(40).fill(0);
+  const list = Array.isArray(anchors) ? anchors : [anchors];
+  if (!list.length || !Array.isArray(pastDraws) || !pastDraws.length) return cnt;
+  const start = window > 0 ? Math.max(0, pastDraws.length - window) : 0;
+  for (let i = start; i < pastDraws.length; i++) {
+    const nums = Array.isArray(pastDraws[i]) ? pastDraws[i] : pastDraws[i]?.numbers;
+    if (!Array.isArray(nums)) continue;
+    let has = 0;
+    for (const a of list) if (nums.includes(a)) has++;
+    if (!has) continue;
+    for (const x of nums) if (x >= 1 && x <= 39) cnt[x] += has;
+  }
+  return cnt;
+}
+/**
+ * 近 N 期前 3 強共識＋保牌＋避殺牌：先留保牌扣殺牌；
+ * 若有保牌扣殺牌且提供過去開獎 pastDraws，剩下空位採「前 3 強投票＋近 300 期共現」混合分數補滿 4 碼；
+ * 否則依前 3 強非殺牌得票最高補滿 4 碼。
+ */
+export function top3ConsensusPicks(picks, top3Ids, killAll = [], pastDraws = null, { coocWindow = 300 } = {}) {
   const killSet = new Set(killAll || []);
   const topVotes = new Array(40).fill(0);
   for (const id of top3Ids || []) {
@@ -739,33 +758,32 @@ export function top3ConsensusPicks(picks, top3Ids, killAll = []) {
   const rank = list => list.slice().sort((a, b) => (topVotes[b] - topVotes[a]) || ((allCounts[b] || 0) - (allCounts[a] || 0)) || (a - b));
   const cleanKeep = rank(keepSignalOf(picks, killAll).cleanKeep);
   const chosen = cleanKeep.slice(0, PICK_N);
+  const useHybrid = chosen.length > 0 && chosen.length < PICK_N && Array.isArray(pastDraws) && pastDraws.length > 0;
+  let fillRank = rank;
+  if (useHybrid) {
+    const cooc = coocCountsFor(chosen, pastDraws, coocWindow);
+    let maxC = 1;
+    for (let x = 1; x <= 39; x++) if (cooc[x] > maxC) maxC = cooc[x];
+    const topDenom = Math.max(1, (top3Ids || []).length);
+    fillRank = list => list.slice().sort((a, b) => ((topVotes[b] / topDenom + cooc[b] / maxC) - (topVotes[a] / topDenom + cooc[a] / maxC)) || (a - b));
+  }
   if (chosen.length < PICK_N) {
-    const pool = rank(ALL.filter(n => !killSet.has(n) && !chosen.includes(n)));
+    const pool = fillRank(ALL.filter(n => !killSet.has(n) && !chosen.includes(n)));
     chosen.push(...pool.slice(0, PICK_N - chosen.length));
   }
   if (chosen.length < PICK_N) {
-    const fallback = rank(ALL.filter(n => !chosen.includes(n)));
+    const fallback = fillRank(ALL.filter(n => !chosen.includes(n)));
     chosen.push(...fallback.slice(0, PICK_N - chosen.length));
   }
   return sortNum(chosen);
 }
-function coocCountsFor(anchor, pastDraws, window = 300) {
-  const cnt = new Array(40).fill(0);
-  if (!Array.isArray(pastDraws) || !pastDraws.length) return cnt;
-  const start = window > 0 ? Math.max(0, pastDraws.length - window) : 0;
-  for (let i = start; i < pastDraws.length; i++) {
-    const nums = Array.isArray(pastDraws[i]) ? pastDraws[i] : pastDraws[i]?.numbers;
-    if (!Array.isArray(nums) || !nums.includes(anchor)) continue;
-    for (const x of nums) if (x !== anchor && x >= 1 && x <= 39) cnt[x]++;
-  }
-  return cnt;
-}
+export const WHEEL_DRAG_N = 3;
 /**
- * 保牌一膽拖四（二合 4 注，NT$100）：取最強（最深色）的 1 顆「保牌扣殺牌」當膽，
- * 有提供歷史開獎 pastDraws 時，拖近 300 期最常與膽碼一起開出的非殺牌前 4 碼；
- * 沒有 pastDraws 時退回近 N 期前 5 強非殺牌得票最高的前 4 碼。沒有保牌扣殺牌時回傳 null。
+ * 保牌一膽拖三（二合 3 注，NT$75）：取最強（最深色）的 1 顆「保牌扣殺牌」當膽，
+ * 有提供歷史開獎 pastDraws 時，拖近 300 期最常與膽碼一起開出的非殺牌前 3 碼；
+ * 沒有 pastDraws 時退回近 N 期前 5 強非殺牌得票最高的前 3 碼。沒有保牌扣殺牌時回傳 null。
  */
-export function keepAnchorWheelPicks(picks, top5Ids, killAll = [], keepShades = null, pastDraws = null, { coocWindow = 300 } = {}) {
+export function keepAnchorWheelPicks(picks, top5Ids, killAll = [], keepShades = null, pastDraws = null, { coocWindow = 300, dragCount = WHEEL_DRAG_N } = {}) {
   const cleanKeep = keepSignalOf(picks, killAll).cleanKeep;
   if (!cleanKeep.length) return null;
   const killSet = new Set(killAll || []);
@@ -787,10 +805,10 @@ export function keepAnchorWheelPicks(picks, top5Ids, killAll = [], keepShades = 
     ? list => list.slice().sort((a, b) => (cooc[b] - cooc[a]) || (a - b))
     : list => list.slice().sort((a, b) => (topVotes[b] - topVotes[a]) || ((allCounts[b] || 0) - (allCounts[a] || 0)) || (a - b));
   const dragPool = rank(ALL.filter(n => !killSet.has(n) && n !== anchor));
-  const drag = dragPool.slice(0, PICK_N);
-  if (drag.length < PICK_N) {
+  const drag = dragPool.slice(0, dragCount);
+  if (drag.length < dragCount) {
     const fb = rank(ALL.filter(n => n !== anchor && !drag.includes(n)));
-    drag.push(...fb.slice(0, PICK_N - drag.length));
+    drag.push(...fb.slice(0, dragCount - drag.length));
   }
   const sortedDrag = sortNum(drag);
   return { anchor, drag: sortedDrag, pairs: sortedDrag.map(d => sortNum([anchor, d])) };
@@ -1025,9 +1043,11 @@ export function championNoKillHistory(entries, drawMap, kmByIssue = {}, { days =
 /**
  * 追蹤「近 N 期前 3 強共識＋保牌＋避殺牌」的實戰戰績。
  */
-export function top3ConsensusHistory(entries, drawMap, kmByIssue = {}, { days = CHAMP_DAYS, settings = LEHE_DEFAULT } = {}) {
+export function top3ConsensusHistory(entries, drawMap, kmByIssue = {}, { days = CHAMP_DAYS, settings = LEHE_DEFAULT, coocWindow = 300 } = {}) {
   const done = (entries || []).filter(e => e && entryCounts(e) && drawMap.get(e.drawDate))
     .sort((a, b) => (a.drawDate < b.drawDate ? -1 : 1));
+  const allDraws = [...drawMap.values()].filter(d => d?.date && Array.isArray(d.numbers))
+    .sort((a, b) => (a.date < b.date ? -1 : 1));
   const acc = emptyChampionAcc();
   const sigAcc = emptyChampionAcc();
   const rows = [];
@@ -1041,7 +1061,8 @@ export function top3ConsensusHistory(entries, drawMap, kmByIssue = {}, { days = 
     const km = kmPicksOf(issue, kmByIssue);
     const killAll = killPicks(e.picks, prev?.numbers || [], km).all;
     const top3Ids = ch.rows.slice(0, 3).map(r => r.id);
-    const pick4 = top3ConsensusPicks(e.picks, top3Ids, killAll);
+    const pastDraws = allDraws.filter(d => d.date < e.drawDate);
+    const pick4 = top3ConsensusPicks(e.picks, top3Ids, killAll, pastDraws, { coocWindow });
     const sig = keepSignalOf(e.picks, killAll);
     const res = addPick4Day(acc, pick4, draw.numbers);
     if (sig.active) addPick4Day(sigAcc, pick4, draw.numbers);
