@@ -709,14 +709,22 @@ function championCard(date, localEntry) {
   const keepRates = keepRatesOf(date);
   const keepAll = e?.picks ? A.keepShadesOf(e.picks, keepRates) : {};
   const dateRange = `${shortDate(ch.dates[0])} ～ ${shortDate(ch.dates[ch.dates.length - 1])}`;
+  const topIds = ch.rows.slice(0, 5).map(r => r.id);
   const one = id => {
     const row = ch.rows.find(r => r.id === id);
     const picks = e?.picks?.[id];
     const combos = picks ? A.pairCombos(picks) : [];
+    const nk = picks ? A.championNoKillPicks(e.picks, id, topIds, killAll) : null;
+    const nkHtml = !nk ? '' : nk.removed.length
+      ? `<div class="small-print" style="margin-top:8px"><b>🛡️ 冠軍避殺牌</b>（換掉 ${nk.removed.map(pad2).join('、')} → 補 ${nk.added.map(pad2).join('、')}）</div>
+        <div class="row between" style="margin-top:4px">${strategyBallsHtml(nk.picks, { small: true, kill: killAll, keep: keepAll })}<button class="small" data-act="copynums" data-nums="${L.fmtNums(nk.picks)}">📋 複製</button></div>
+        <div class="row" style="flex-wrap:wrap;gap:6px 4px;margin-top:4px">${A.pairCombos(nk.picks).map(c => `<span class="tag" style="font-size:15px;padding:4px 10px">${A.fmtCombo(c)}</span>`).join('')}</div>`
+      : `<div class="small-print" style="margin-top:8px">🛡️ 冠軍避殺牌：這 4 碼都沒撞到今日殺牌（維持原 4 碼）</div>`;
     return `<div class="focus-combo" style="display:block"><div class="row between"><span class="sname">${A.nameOf(id)}</span><span class="tag ok">近${ch.dates.length}期中 ${row.total} 顆・二合 ${row.pairDays} 天</span></div>
       ${picks ? `<div class="small-print" style="margin-top:6px">今天選的 4 碼</div>${strategyBallsHtml(picks, { small: true, kill: killAll, keep: keepAll })}${killLegendHtml(false, keepRates)}
       <div class="small-print" style="margin-top:6px">6 組二合（每組 25 元）</div>
-      <div class="row" style="flex-wrap:wrap;gap:6px 4px;margin-top:4px">${combos.map(c => `<span class="tag" style="font-size:15px;padding:4px 10px">${A.fmtCombo(c)}</span>`).join('')}</div>` : '<div class="small-print">今天的選號還沒鎖定</div>'}</div>`;
+      <div class="row" style="flex-wrap:wrap;gap:6px 4px;margin-top:4px">${combos.map(c => `<span class="tag" style="font-size:15px;padding:4px 10px">${A.fmtCombo(c)}</span>`).join('')}</div>
+      ${nkHtml}` : '<div class="small-print">今天的選號還沒鎖定</div>'}</div>`;
   };
   return `<div class="card focus-card"><h2 style="margin:0 0 6px">🏆 近 ${ch.dates.length} 期冠軍${ch.ids.length > 1 ? `（${ch.ids.length} 個同分）` : ''}</h2>
     <div class="small-print">統計 ${dateRange} 共 ${ch.dates.length} 個開獎日（只算伺服器鎖定的選號），命中顆數加總最多者；同分先比二合天數，再比全部紀錄的總命中。</div>
@@ -724,7 +732,7 @@ function championCard(date, localEntry) {
     <div class="alert info" style="margin-top:8px">一天 150 元（6 組二合）${se || !e ? '' : '・這是這台裝置自己選的號，伺服器還沒鎖定'}</div></div>`;
 }
 function killSummaryRowsHtml(rows) {
-  return rows.map(r => `<tr><td class="sname">${r.name}</td><td>${r.n ? r.mean.toFixed(2) : '—'}</td><td>${r.dist[0]}</td><td>${r.dist[1]}</td><td>${r.dist[2]}</td><td>${r.dist[3] + r.dist[4]}</td><td>${r.pairHits}注</td><td>${r.tripHits}注</td></tr>`).join('');
+  return rows.map(r => `<tr><td class="sname">${r.name}</td><td>${r.n ? r.mean.toFixed(2) : '—'}</td><td>${r.dist[0]}</td><td>${r.dist[1]}</td><td>${r.dist[2]}</td><td>${r.dist[3]}</td><td>${r.dist[4]}</td><td>${r.pairHits}注</td><td>${r.tripHits}注</td></tr>`).join('');
 }
 function renderKillTab() {
   if (!trackData && !trackLoading) loadTrack();
@@ -762,9 +770,9 @@ function renderKillTab() {
 
   const src = serverArena.length ? serverArena : S.state.arena.entries.filter(x => x.source === 'server');
   const replay = A.killReplayStats(src, drawMap, drawChrono, kmPickMap());
-  const replayCard = replay.days ? `<div class="card" id="kill-replay-card"><h2>✂️ 刪去法 5 策略比較（近 ${replay.days} 期）</h2>
-      <div class="small-print">用伺服器過去 ${replay.days} 期已鎖定的殺牌規則回推 5 種刪去法表現，依平均命中由高到低排。</div>
-      <div class="tablewrap"><table class="astats-table"><thead><tr><th>策略</th><th>平均命中</th><th>0顆</th><th>1顆</th><th>2顆</th><th>3顆+</th><th>二合</th><th>三合</th></tr></thead><tbody>${killSummaryRowsHtml(replay.rows)}</tbody></table></div>
+  const replayCard = replay.days ? `<div class="card" id="kill-replay-card"><h2>✂️ 刪去法 ${A.KILL.length} 策略比較（近 ${replay.days} 期）</h2>
+      <div class="small-print">用伺服器過去 ${replay.days} 期已鎖定的殺牌規則回推 ${A.KILL.length} 種刪去法表現，依平均命中由高到低排。</div>
+      <div class="tablewrap"><table class="astats-table"><thead><tr><th>策略</th><th>平均命中</th><th>0顆</th><th>1顆</th><th>2顆</th><th>3顆</th><th>4顆</th><th>二合</th><th>三合</th></tr></thead><tbody>${killSummaryRowsHtml(replay.rows)}</tbody></table></div>
     </div>` : '';
 
   const histRows = settled.filter(st => A.KILL_IDS.some(id => st.hits[id] !== undefined));
@@ -878,6 +886,8 @@ function onArenaClick(e) {
   } else if (t.dataset.act === 'acopy') {
     const en = S.state.arena.entries.find(x => x.drawDate === L.nextDrawDate());
     if (en) copyText(L.fmtNums(en.picks[t.dataset.id]));
+  } else if (t.dataset.act === 'copynums' && t.dataset.nums) {
+    copyText(t.dataset.nums);
   }
 }
 
@@ -892,14 +902,16 @@ function nextHitTable(title, rows, key) {
 }
 function signedMoney(n) { return (n > 0 ? '+' : '') + L.money(n); }
 function btLeaderCard(bt) {
-  const ch = bt?.champion, fc = bt?.focus;
-  if (!ch && !fc) return '';
-  const chRow = ch ? `<tr><td class="sname">🏆 近${A.CHAMP_DAYS}期冠軍（4碼）</td><td>${ch.days}期${ch.sets !== ch.days ? `/${ch.sets}組` : ''}</td><td>${ch.mean.toFixed(3)}</td><td>${ch.dist[0]}</td><td>${ch.dist[1]}</td><td>${ch.dist[2]}</td><td>${ch.dist[3] + ch.dist[4]}</td><td>${ch.pairHits}注</td><td>${ch.tripHits}注</td></tr>` : '';
-  const fcRow = fc ? `<tr><td class="sname">🎯 今日重點（前3碼）</td><td>${fc.days}期</td><td>${fc.mean.toFixed(3)}</td><td>${fc.dist[0]}</td><td>${fc.dist[1]}</td><td>${fc.dist[2]}</td><td>${fc.dist[3]}</td><td>${fc.pairHits}次</td><td>${fc.tripHits}次</td></tr>` : '';
-  return `<div class="card"><h2>🏆 近 ${A.CHAMP_DAYS} 期冠軍 &amp; 今日重點（歷史回測）</h2>
-    <div class="small-print">每一期只用開獎前已知的成績挑出近 ${A.CHAMP_DAYS} 期冠軍與今日重點，對照實際開獎。</div>
-    <div class="tablewrap"><table class="astats-table"><thead><tr><th>項目</th><th>期數</th><th>平均命中</th><th>0顆</th><th>1顆</th><th>2顆</th><th>3顆+</th><th>二合</th><th>三合</th></tr></thead><tbody>${chRow}${fcRow}</tbody></table></div>
+  const ch = bt?.champion, cnk = bt?.championNoKill, fc = bt?.focus;
+  if (!ch && !cnk && !fc) return '';
+  const chRow = ch ? `<tr><td class="sname">🏆 近${A.CHAMP_DAYS}期冠軍（4碼）</td><td>${ch.days}期${ch.sets !== ch.days ? `/${ch.sets}組` : ''}</td><td>${ch.mean.toFixed(3)}</td><td>${ch.dist[0]}</td><td>${ch.dist[1]}</td><td>${ch.dist[2]}</td><td>${ch.dist[3]}</td><td>${ch.dist[4]}</td><td>${ch.pairHits}注</td><td>${ch.tripHits}注</td></tr>` : '';
+  const nkRow = cnk ? `<tr><td class="sname">🛡️ 冠軍避殺牌（4碼）</td><td>${cnk.days}期${cnk.sets !== cnk.days ? `/${cnk.sets}組` : ''}</td><td>${cnk.mean.toFixed(3)}</td><td>${cnk.dist[0]}</td><td>${cnk.dist[1]}</td><td>${cnk.dist[2]}</td><td>${cnk.dist[3]}</td><td>${cnk.dist[4]}</td><td>${cnk.pairHits}注</td><td>${cnk.tripHits}注</td></tr>` : '';
+  const fcRow = fc ? `<tr><td class="sname">🎯 今日重點（前3碼）</td><td>${fc.days}期</td><td>${fc.mean.toFixed(3)}</td><td>${fc.dist[0]}</td><td>${fc.dist[1]}</td><td>${fc.dist[2]}</td><td>${fc.dist[3]}</td><td>—</td><td>${fc.pairHits}次</td><td>${fc.tripHits}次</td></tr>` : '';
+  return `<div class="card" id="bt-leader-card"><h2>🏆 近 ${A.CHAMP_DAYS} 期冠軍 &amp; 今日重點（歷史回測）</h2>
+    <div class="small-print">每一期只用開獎前已知的成績挑出近 ${A.CHAMP_DAYS} 期冠軍、冠軍避殺牌與今日重點，對照實際開獎。</div>
+    <div class="tablewrap"><table class="astats-table"><thead><tr><th>項目</th><th>期數</th><th>平均命中</th><th>0顆</th><th>1顆</th><th>2顆</th><th>3顆</th><th>4顆</th><th>二合</th><th>三合</th></tr></thead><tbody>${chRow}${nkRow}${fcRow}</tbody></table></div>
     ${ch && ch.sets ? `<div class="small-print astats-note">🏆 近 ${A.CHAMP_DAYS} 期冠軍模擬 6 注二合（NT$150／組）：投入 ${L.money(ch.pairCost)}、獎金 ${L.money(ch.pairWin)}、淨損益 <b class="${ch.pairNet >= 0 ? 'pos' : 'neg'}">${signedMoney(ch.pairNet)}</b>。</div>` : ''}
+    ${cnk && cnk.sets ? `<div class="small-print astats-note">🛡️ 冠軍避殺牌模擬 6 注二合（NT$150／組）：投入 ${L.money(cnk.pairCost)}、獎金 ${L.money(cnk.pairWin)}、淨損益 <b class="${cnk.pairNet >= 0 ? 'pos' : 'neg'}">${signedMoney(cnk.pairNet)}</b>。</div>` : ''}
     ${fc && fc.days ? `<div class="small-print astats-note">🎯 今日重點模擬二合 1 注（NT$25／期）：投入 ${L.money(fc.pairCost)}、獎金 ${L.money(fc.pairWin)}（<b class="${fc.pairNet >= 0 ? 'pos' : 'neg'}">${signedMoney(fc.pairNet)}</b>）；三合 1 注（NT$25／期）：投入 ${L.money(fc.tripCost)}、獎金 ${L.money(fc.tripWin)}（<b class="${fc.tripNet >= 0 ? 'pos' : 'neg'}">${signedMoney(fc.tripNet)}</b>）。</div>` : ''}
   </div>`;
 }
@@ -911,29 +923,43 @@ function championStatsCard() {
     return `<div class="card" id="champ-stats"><h2>🏆 近 ${A.CHAMP_DAYS} 期冠軍戰績</h2>
       <div class="small-print">只算伺服器鎖定、已開獎的紀錄。累積滿 ${A.CHAMP_DAYS} 期暖身後就會開始追蹤（目前已累積 ${ch.totalSettled} 期）。</div></div>`;
   }
+  const cnk = A.championNoKillHistory(src, drawMap, kmPickMap(), { settings: H.DEFAULT_SETTINGS });
+  const nkByDate = new Map(cnk.rows.map(r => [r.date, r]));
   const recent = ch.rows.slice(0, 15);
   const histHtml = recent.map(row => {
     const dayKill = killOf(row.date, row.picks).all;
     const dayKeep = A.keepShadesOf(row.picks, keepRatesOf(row.date));
-    const itemHtml = row.items.map(it => `<div class="pickcard">
-      <div class="row between"><span class="sname">${A.nameOf(it.id)}</span>
-        <span class="tag ${it.hits >= 2 ? 'ok' : ''}">中 ${it.hits} 顆${it.pairHits ? `・二合×${it.pairHits}` : ''}${it.tripHits ? `・三合×${it.tripHits}` : ''}</span></div>
-      ${strategyBallsHtml(it.picks, { small: true, hit: it.hitNumbers, kill: dayKill, keep: dayKeep })}</div>`).join('');
+    const nkRow = nkByDate.get(row.date);
+    const itemHtml = row.items.map((it, idx) => {
+      const nkIt = nkRow?.items?.[idx];
+      const nkBlock = nkIt && nkIt.removed.length
+        ? `<div class="small-print" style="margin-top:4px">🛡️ 避殺牌（換 ${nkIt.removed.map(pad2).join('、')} → ${nkIt.added.map(pad2).join('、')}）<span class="tag ${nkIt.hits >= 2 ? 'ok' : ''}">中 ${nkIt.hits} 顆${nkIt.pairHits ? `・二合×${nkIt.pairHits}` : ''}</span></div>
+          ${strategyBallsHtml(nkIt.picks, { small: true, hit: nkIt.hitNumbers, kill: dayKill, keep: dayKeep })}`
+        : '';
+      return `<div class="pickcard">
+        <div class="row between"><span class="sname">${A.nameOf(it.id)}</span>
+          <span class="tag ${it.hits >= 2 ? 'ok' : ''}">中 ${it.hits} 顆${it.pairHits ? `・二合×${it.pairHits}` : ''}${it.tripHits ? `・三合×${it.tripHits}` : ''}</span></div>
+        ${strategyBallsHtml(it.picks, { small: true, hit: it.hitNumbers, kill: dayKill, keep: dayKeep })}${nkBlock}</div>`;
+    }).join('');
     return `<div class="kill-hist-item">
       <div class="kill-hist-title">${fmtDate(row.date)}${row.issue ? ' 第 ' + row.issue + ' 期' : ''}</div>
       <div class="row" style="margin:4px 0"><span class="small-print">開獎</span>${balls(row.draw, { small: true, draw: true })}</div>
       ${itemHtml}</div>`;
   }).join('');
-  return `<div class="card" id="champ-stats"><h2>🏆 近 ${A.CHAMP_DAYS} 期冠軍戰績</h2>
-    <div class="small-print">每天照當下「近 ${A.CHAMP_DAYS} 期冠軍」的 4 碼對獎（扣掉前 ${A.CHAMP_DAYS} 期暖身，只算伺服器鎖定紀錄）。</div>
+  const cmpRow = (name, o) => `<tr><td class="sname">${name}</td><td>${o.mean.toFixed(2)}</td><td>${o.totalHits}</td><td>${o.pairHits}注</td><td>${o.tripHits}注</td><td class="${o.pairNet >= 0 ? 'pos' : 'neg'}"><b>${signedMoney(o.pairNet)}</b></td></tr>`;
+  return `<div class="card" id="champ-stats"><h2>🏆 近 ${A.CHAMP_DAYS} 期冠軍 &amp; 避殺牌戰績</h2>
+    <div class="small-print">每天照當下「近 ${A.CHAMP_DAYS} 期冠軍」4 碼對獎，同時對照「冠軍避殺牌」（把撞殺牌的號碼換掉，改補近 7 期前 5 強非殺牌最高票）。</div>
     <div class="tiles" style="margin-top:8px">
       <div class="tile">統計期數<b>${ch.days} 期${ch.sets !== ch.days ? `（${ch.sets} 組）` : ''}</b></div>
-      <div class="tile">平均中幾顆<b>${ch.mean.toFixed(2)} 顆</b></div>
-      <div class="tile">二合中獎<b>${ch.pairHits} 注</b></div>
-      <div class="tile">模擬二合淨損益<b class="${ch.pairNet >= 0 ? 'pos' : 'neg'}">${signedMoney(ch.pairNet)}</b></div>
+      <div class="tile">原本冠軍平均<b>${ch.mean.toFixed(2)} 顆</b></div>
+      <div class="tile">冠軍避殺牌平均<b>${cnk.mean.toFixed(2)} 顆</b></div>
+      <div class="tile">避殺牌模擬淨損益<b class="${cnk.pairNet >= 0 ? 'pos' : 'neg'}">${signedMoney(cnk.pairNet)}</b></div>
     </div>
-    <div class="small-print astats-note">共中 ${ch.totalHits} 顆（0顆 ${ch.dist[0]}、1顆 ${ch.dist[1]}、2顆 ${ch.dist[2]}、3顆 ${ch.dist[3]}、4顆 ${ch.dist[4]} 組；中 2 顆以上 ${ch.ge2} 組${ch.tripHits ? `、三合 ${ch.tripHits} 注` : ''}${ch.quadHits ? `、四合 ${ch.quadHits} 注` : ''}）。</div>
-    <div class="small-print astats-note">模擬每組買 6 注二合（NT$150）：投入 ${L.money(ch.pairCost)}、獎金 ${L.money(ch.pairWin)}。</div>
+    <div class="tablewrap" style="margin-top:8px"><table class="astats-table"><thead><tr><th>版本</th><th>平均命中</th><th>總命中</th><th>二合</th><th>三合</th><th>二合淨損益</th></tr></thead><tbody>
+      ${cmpRow('🏆 原本冠軍', ch)}
+      ${cmpRow('🛡️ 冠軍避殺牌', cnk)}
+    </tbody></table></div>
+    <div class="small-print astats-note">模擬每組買 6 注二合（NT$150）：原本投入 ${L.money(ch.pairCost)}、獎金 ${L.money(ch.pairWin)}；避殺牌獎金 ${L.money(cnk.pairWin)}。</div>
     <details class="kill-hist-more"><summary>看每期冠軍對獎紀錄（最近 ${recent.length} 期）</summary>${killLegendHtml(true, keepRatesOf(recent[0]?.date))}${histHtml}</details>
   </div>`;
 }
@@ -993,6 +1019,19 @@ function killStatsTableHtml(st) {
   const body = rows.map(([name, r]) => `<tr><td class="sname">${name}</td><td>${r.n}</td><td>${r.n ? r.avg.toFixed(1) : '—'}</td><td>${pct(r.missPct)}</td><td>${r.n ? `${r.cleanN}（${r.cleanPct.toFixed(0)}%）` : '—'}</td></tr>`).join('');
   return `<div class="tablewrap"><table class="astats-table"><thead><tr><th>規則</th><th>期數</th><th>平均顆數</th><th>沒開率</th><th>全殺中</th></tr></thead><tbody>${body}</tbody></table></div>`;
 }
+function keepStatsTableHtml(st) {
+  if (!st) return '';
+  const rows = [
+    ['冷熱(原版)＋鄰號', st.neighbor],
+    ['冷熱(原版)＋區間均衡', st.balance],
+    ['冷熱(原版)＋共現(原版)', st.o_cooc],
+    ['合併保牌', st.all],
+    ['保牌扣殺牌', st.clean],
+  ];
+  const pct = v => (v === null || v === undefined ? '—' : v.toFixed(1) + '%');
+  const body = rows.map(([name, r]) => `<tr><td class="sname">${name}</td><td>${r.days}</td><td>${r.hit}/${r.total}</td><td><b>${pct(r.hitPct)}</b></td><td>${r.days ? `${r.hitDays}（${r.hitDayPct.toFixed(0)}%）` : '—'}</td></tr>`).join('');
+  return `<div class="tablewrap"><table class="astats-table"><thead><tr><th>保牌規則</th><th>出現期數</th><th>中／總顆</th><th>開出率</th><th>至少中1</th></tr></thead><tbody>${body}</tbody></table></div>`;
+}
 function btVoteTierCard(bt) {
   const vt = bt?.voteTiers;
   if (!vt || !vt.days) return '';
@@ -1016,9 +1055,12 @@ function btKillCard(bt) {
   return `<div class="card" id="bt-kill-stats"><h2>🚫 殺牌準度統計（歷史回測）</h2>
     <div class="small-print">統計全部 ${bt.evaluated.toLocaleString()} 期的殺牌沒開率與全殺中次數。</div>
     ${killStatsTableHtml(bt.killStats)}
-    <h2 style="margin:14px 0 6px">✂️ 刪去法 5 策略（歷史回測）</h2>
+    ${bt.keepStats ? `<h2 style="margin:14px 0 6px">🛡️ 保牌準度統計（歷史回測）</h2>
+    <div class="small-print">統計全部 ${bt.evaluated.toLocaleString()} 期裡有出現保牌的日子，各搭配與保牌扣殺牌的開出率。</div>
+    ${keepStatsTableHtml(bt.keepStats)}` : ''}
+    <h2 style="margin:14px 0 6px">✂️ 刪去法 ${A.KILL.length} 策略（歷史回測）</h2>
     <div class="small-print">先拿掉當期合併殺牌，再各自用不同規則挑 4 碼（共 ${bt.evaluated.toLocaleString()} 期）。</div>
-    <div class="tablewrap"><table class="astats-table"><thead><tr><th>策略</th><th>平均命中</th><th>0顆</th><th>1顆</th><th>2顆</th><th>3顆+</th><th>二合</th><th>三合</th></tr></thead><tbody>${killSummaryRowsHtml(rows)}</tbody></table></div>
+    <div class="tablewrap"><table class="astats-table"><thead><tr><th>策略</th><th>平均命中</th><th>0顆</th><th>1顆</th><th>2顆</th><th>3顆</th><th>4顆</th><th>二合</th><th>三合</th></tr></thead><tbody>${killSummaryRowsHtml(rows)}</tbody></table></div>
   </div>`;
 }
 function voteTierCard() {
@@ -1035,6 +1077,14 @@ function killStatsCard() {
   return `<div class="card"><h2>殺牌準度統計</h2>
     ${killStatsTableHtml(st)}
     <div class="small-print astats-note">沒開率是這些殺牌號碼裡，開獎沒開出來的比例。全殺中是整期殺的號碼一顆都沒開出來。</div></div>`;
+}
+function keepStatsCard() {
+  if (!trackData && !trackLoading) loadTrack();
+  const src = serverArena.length ? serverArena : S.state.arena.entries.filter(x => x.source === 'server');
+  const st = A.keepStats(src, drawMap, kmPickMap());
+  return `<div class="card" id="keep-stats"><h2>🛡️ 保牌準度統計</h2>
+    ${keepStatsTableHtml(st)}
+    <div class="small-print astats-note">出現期數是有產生保牌的天數；開出率是保牌號碼實際開出來的比例；「保牌扣殺牌」只看沒有同時撞到殺牌的保牌。</div></div>`;
 }
 function killHistoryCard() {
   if (!trackData && !trackLoading) loadTrack();
@@ -1057,7 +1107,7 @@ function renderArenaStats() {
     <div class="small-print" style="font-size:13px">這裡整理「擂台」已經開獎的選號。數字跟擂台頁的即時排行用同一批紀錄。每期每個策略選 4 碼，看中了幾顆開獎號碼。</div>
     <div class="tiles" style="margin-top:8px"><div class="tile">已開獎期數<b>${settled.length}</b></div><div class="tile">策略數<b>${ranked.length || A.CORE.length}</b></div></div></div>`;
   if (!settled.length) {
-    view.innerHTML = `${NOTICE}${intro}${championStatsCard()}${focusStatsCard()}${voteTierCard()}${killStatsCard()}${killHistoryCard()}<div class="card muted">還沒有已開獎的擂台紀錄。開獎之後，這裡會自動出現統計。</div>`;
+    view.innerHTML = `${NOTICE}${intro}${championStatsCard()}${focusStatsCard()}${voteTierCard()}${killStatsCard()}${keepStatsCard()}${killHistoryCard()}<div class="card muted">還沒有已開獎的擂台紀錄。開獎之後，這裡會自動出現統計。</div>`;
     return;
   }
   const al = H.arenaLehe(settled, A.CORE_IDS);
@@ -1073,6 +1123,7 @@ function renderArenaStats() {
   ${focusStatsCard()}
   ${voteTierCard()}
   ${killStatsCard()}
+  ${keepStatsCard()}
   ${killHistoryCard()}
   <div class="card"><h2>每個策略中了幾顆</h2>
     <div class="tablewrap"><table class="astats-table"><thead><tr><th>策略</th><th>期數</th><th>總命中</th><th>至少2顆</th></tr></thead><tbody>

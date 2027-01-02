@@ -39,6 +39,7 @@ export const KILL = [
   { id: 'killhot', name: '刪去＋近期熱號', kind: 'kill', group: 'kill', desc: '先拿掉當天合併殺牌，再從剩下號碼挑近 30 期最常開的 4 碼' },
   { id: 'killcold', name: '刪去＋遺漏回補', kind: 'kill', group: 'kill', desc: '先拿掉當天合併殺牌，再從剩下號碼挑最久沒開的 4 碼' },
   { id: 'killnear', name: '刪去＋上期鄰號', kind: 'kill', group: 'kill', desc: '先拿掉當天合併殺牌，優先從上期 ±1 鄰號裡挑擂台高票 4 碼' },
+  { id: 'killkeep', name: '保牌＋刪去高票', kind: 'kill', group: 'kill', desc: '先留沒撞殺牌的藍底保牌，不夠 4 碼再從非殺牌高票補滿' },
 ];
 for (const s of KILL) ARENA.push(s);
 export const KILL_IDS = KILL.map(s => s.id);
@@ -261,12 +262,14 @@ export function pickKillAll(past, date, picks, kmPicks = null) {
     return sortNum(chosen);
   };
   const neigh = pool.filter(n => prev.some(x => Math.abs(x - n) === 1));
+  const keepPool = keepPicks(picks).filter(n => !kill.has(n));
   return {
     killrand: pickKillRand(past, date, picks, kmPicks),
     killvote: take(pool, votes),
     killhot: take(pool, f30),
     killcold: take(pool, omit),
     killnear: take(neigh, votes),
+    killkeep: take(keepPool, votes),
   };
 }
 /** 從開獎資料與 KM 對照表組出 pickAll 需要的殺牌上下文。 */
@@ -418,27 +421,31 @@ export function backtestArena(chrono, warm = WARMUP, kmByIssue = {}) {
   const step = Math.max(1, Math.ceil((nums.length - warm) / 200));
   const recentHits = []; // 滑動視窗（近 CHAMP_DAYS 期各 CORE_IDS 命中）
   const champAcc = emptyChampionAcc();
+  const champNkAcc = emptyChampionAcc();
   const focusAcc = emptyFocusAcc();
   const voteAcc = emptyVoteTierAcc();
   const killAcc = { prev: emptyKillAcc(), zero: emptyKillAcc(), kmOverlap: emptyKillAcc(), trendOverlap: emptyKillAcc(), all: emptyKillAcc() };
+  const keepAcc = emptyKeepStatsAcc();
   for (let i = warm; i < nums.length; i++) {
     const ctx = killPickCtx(chrono[i].date, chrono, kmByIssue);
     const picks = pickAll(nums.slice(0, i), chrono[i].date, ctx);
     const draw = nums[i];
-    // 1. 依開獎前已知的近 CHAMP_DAYS 期成績決定本期冠軍（零未來資料）
+    const kp = killPicks(picks, i > 0 ? nums[i - 1] : [], ctx.kmPicks);
+    // 1. 依開獎前已知的近 CHAMP_DAYS 期成績決定本期冠軍與冠軍避殺牌（零未來資料）
     if (recentHits.length >= CHAMP_DAYS) {
-      const champIds = rankChampionIds(CORE_IDS, recentHits, cum);
+      const { ids: champIds, topIds } = rankChampionInfo(CORE_IDS, recentHits, cum);
       addChampionDay(champAcc, champIds, picks, draw);
+      addChampionNoKillDay(champNkAcc, champIds, topIds, picks, kp.all, draw);
     }
-    // 2. 今日重點（前 3 高票）、票數分層、殺牌準度
+    // 2. 今日重點（前 3 高票）、票數分層、殺牌準度、保牌準度
     addFocusDay(focusAcc, focusCard(picks, draw));
     addVoteTierDay(voteAcc, picks, draw);
-    const kp = killPicks(picks, i > 0 ? nums[i - 1] : [], ctx.kmPicks);
     if (i > 0) addKillAcc(killAcc.prev, kp.prev, draw);
     addKillAcc(killAcc.zero, kp.zero, draw);
     if (kp.kmReady) addKillAcc(killAcc.kmOverlap, kp.kmOverlap, draw);
     addKillAcc(killAcc.trendOverlap, kp.trendOverlap, draw);
     addKillAcc(killAcc.all, kp.all, draw);
+    addKeepStatsDay(keepAcc, picks, kp.all, draw);
     // 3. 更新各策略命中與滑動視窗
     const dayHit = {};
     for (const id of ARENA_IDS) {
@@ -456,6 +463,7 @@ export function backtestArena(chrono, warm = WARMUP, kmByIssue = {}) {
     dist, evaluated, curve, total: nums.length, warm,
     from: chrono[warm]?.date, to: chrono[chrono.length - 1]?.date,
     champion: finishChampionAcc(champAcc),
+    championNoKill: finishChampionAcc(champNkAcc),
     focus: finishFocusAcc(focusAcc),
     voteTiers: finishVoteTierAcc(voteAcc),
     killStats: {
@@ -465,6 +473,7 @@ export function backtestArena(chrono, warm = WARMUP, kmByIssue = {}) {
       trendOverlap: finishKillAcc(killAcc.trendOverlap),
       all: finishKillAcc(killAcc.all),
     },
+    keepStats: finishKeepStatsAcc(keepAcc),
   };
 }
 
@@ -605,7 +614,7 @@ export function weekChampion(entries, drawMap, days = CHAMP_DAYS) {
 
 const LEHE_DEFAULT = { price: 25, prizes: { 2: 1125, 3: 11250, 4: 212500 } };
 
-function rankChampionIds(ids, recentHits, allTotalById) {
+function rankChampionInfo(ids, recentHits, allTotalById) {
   const rows = ids.map(id => {
     let total = 0, pairDays = 0;
     for (const h of recentHits) {
@@ -616,7 +625,40 @@ function rankChampionIds(ids, recentHits, allTotalById) {
     return { id, total, pairDays, allTotal: allTotalById[id] || 0 };
   }).sort((a, b) => (b.total - a.total) || (b.pairDays - a.pairDays) || (b.allTotal - a.allTotal) || (ARENA_IDS.indexOf(a.id) - ARENA_IDS.indexOf(b.id)));
   const top = rows[0];
-  return rows.filter(r => r.total === top.total && r.pairDays === top.pairDays && r.allTotal === top.allTotal).map(r => r.id);
+  return {
+    ids: rows.filter(r => r.total === top.total && r.pairDays === top.pairDays && r.allTotal === top.allTotal).map(r => r.id),
+    topIds: rows.slice(0, 5).map(r => r.id),
+  };
+}
+/**
+ * 冠軍避殺牌：把冠軍策略撞到殺牌的號碼換掉，改補「近 N 期前 5 強策略」非殺牌最高票（同票比全擂台票數、再比小號）。
+ */
+export function championNoKillPicks(picks, champId, topIds, killAll = []) {
+  const orig = picks?.[champId];
+  if (!validNumbers4(orig)) return null;
+  const killSet = new Set(killAll || []);
+  const kept = orig.filter(n => !killSet.has(n));
+  const removed = orig.filter(n => killSet.has(n));
+  if (kept.length === PICK_N) return { picks: sortNum(kept), removed: [], added: [] };
+  const topVotes = new Array(40).fill(0);
+  for (const id of topIds || []) {
+    const nums = picks?.[id];
+    if (!Array.isArray(nums)) continue;
+    for (const n of new Set(nums)) {
+      const k = +n;
+      if (Number.isInteger(k) && k >= 1 && k <= 39) topVotes[k]++;
+    }
+  }
+  const allCounts = pickCounts(picks || {});
+  const rank = list => list.slice().sort((a, b) => (topVotes[b] - topVotes[a]) || ((allCounts[b] || 0) - (allCounts[a] || 0)) || (a - b));
+  const need = PICK_N - kept.length;
+  const cands = rank(ALL.filter(n => !killSet.has(n) && !kept.includes(n)));
+  const added = cands.slice(0, need);
+  if (added.length < need) {
+    const fallback = rank(ALL.filter(n => !kept.includes(n) && !added.includes(n)));
+    added.push(...fallback.slice(0, need - added.length));
+  }
+  return { picks: sortNum([...kept, ...added]), removed: sortNum(removed), added: sortNum(added) };
 }
 function emptyChampionAcc() {
   return { days: 0, sets: 0, totalHits: 0, dist: [0, 0, 0, 0, 0], pairHits: 0, tripHits: 0, quadHits: 0 };
@@ -637,6 +679,26 @@ function addChampionDay(acc, champIds, picks, drawNums) {
     acc.tripHits += tripHits;
     acc.quadHits += quadHits;
     items.push({ id, picks: p, hits: h, hitNumbers, pairHits, tripHits, quadHits });
+  }
+  if (items.length) acc.days++;
+  return items;
+}
+function addChampionNoKillDay(acc, champIds, topIds, picks, killAll, drawNums) {
+  const drawn = new Set(drawNums);
+  const items = [];
+  for (const id of champIds || []) {
+    const nk = championNoKillPicks(picks, id, topIds, killAll);
+    if (!nk) continue;
+    const hitNumbers = nk.picks.filter(n => drawn.has(n));
+    const h = hitNumbers.length;
+    const pairHits = C(h, 2), tripHits = C(h, 3), quadHits = C(h, 4);
+    acc.sets++;
+    acc.totalHits += h;
+    acc.dist[h]++;
+    acc.pairHits += pairHits;
+    acc.tripHits += tripHits;
+    acc.quadHits += quadHits;
+    items.push({ id, picks: nk.picks, removed: nk.removed, added: nk.added, hits: h, hitNumbers, pairHits, tripHits, quadHits });
   }
   if (items.length) acc.days++;
   return items;
@@ -719,6 +781,39 @@ export function championHistory(entries, drawMap, { days = CHAMP_DAYS, settings 
     const e = done[i];
     const draw = drawMap.get(e.drawDate);
     const items = addChampionDay(acc, ch.ids, e.picks, draw.numbers);
+    if (items.length) {
+      rows.push({
+        date: e.drawDate,
+        issue: String(draw.issue || ''),
+        draw: draw.numbers,
+        picks: e.picks,
+        items,
+      });
+    }
+  }
+  rows.reverse();
+  return { ...finishChampionAcc(acc, settings), windowDays: days, totalSettled: done.length, rows };
+}
+
+/**
+ * 追蹤「冠軍避殺牌」的實戰戰績：把近 N 期冠軍撞到當期合併殺牌的號碼換掉，改補前 5 強非殺牌高票。
+ */
+export function championNoKillHistory(entries, drawMap, kmByIssue = {}, { days = CHAMP_DAYS, settings = LEHE_DEFAULT } = {}) {
+  const done = (entries || []).filter(e => e && entryCounts(e) && drawMap.get(e.drawDate))
+    .sort((a, b) => (a.drawDate < b.drawDate ? -1 : 1));
+  const acc = emptyChampionAcc();
+  const rows = [];
+  for (let i = 0; i < done.length; i++) {
+    const ch = weekChampion(done.slice(0, i), drawMap, days);
+    if (!ch || ch.dates.length < days) continue;
+    const e = done[i];
+    const draw = drawMap.get(e.drawDate);
+    const prev = prevDrawBefore(e.drawDate, drawMap);
+    const issue = draw.issue || issueOnDate(e.drawDate, drawMap);
+    const km = kmPicksOf(issue, kmByIssue);
+    const killAll = killPicks(e.picks, prev?.numbers || [], km).all;
+    const topIds = ch.rows.slice(0, 5).map(r => r.id);
+    const items = addChampionNoKillDay(acc, ch.ids, topIds, e.picks, killAll, draw.numbers);
     if (items.length) {
       rows.push({
         date: e.drawDate,
@@ -964,6 +1059,72 @@ export function keepShadesOnDate(date, entries, drawMap) {
   const e = (entries || []).find(x => x && x.drawDate === date && x.picks && Object.keys(x.picks).length);
   if (!e) return {};
   return keepShadesOf(e.picks, keepPartnerRates(date, entries, drawMap));
+}
+
+function emptyKeepRuleAcc() { return { days: 0, total: 0, hit: 0, hitDays: 0 }; }
+function addKeepRuleAcc(acc, nums, drawnSet) {
+  const list = uniqSort(nums);
+  if (!list.length) return;
+  const h = list.filter(n => drawnSet.has(n)).length;
+  acc.days++;
+  acc.total += list.length;
+  acc.hit += h;
+  if (h > 0) acc.hitDays++;
+}
+function finishKeepRuleAcc(r) {
+  return {
+    days: r.days,
+    total: r.total,
+    hit: r.hit,
+    avg: r.days ? r.total / r.days : 0,
+    hitPct: r.total ? r.hit / r.total * 100 : null,
+    hitDays: r.hitDays,
+    hitDayPct: r.days ? r.hitDays / r.days * 100 : null,
+  };
+}
+function emptyKeepStatsAcc() {
+  return {
+    neighbor: emptyKeepRuleAcc(),
+    balance: emptyKeepRuleAcc(),
+    o_cooc: emptyKeepRuleAcc(),
+    all: emptyKeepRuleAcc(),
+    clean: emptyKeepRuleAcc(),
+  };
+}
+function addKeepStatsDay(acc, picks, killAll, drawNums) {
+  const drawn = new Set(uniqSort(drawNums));
+  const killSet = new Set(killAll || []);
+  for (const p of KEEP_PARTNERS) addKeepRuleAcc(acc[p.id], keepPartnerOverlap(picks, p.id), drawn);
+  const all = keepPicks(picks);
+  addKeepRuleAcc(acc.all, all, drawn);
+  addKeepRuleAcc(acc.clean, all.filter(n => !killSet.has(n)), drawn);
+}
+function finishKeepStatsAcc(acc) {
+  return {
+    neighbor: finishKeepRuleAcc(acc.neighbor),
+    balance: finishKeepRuleAcc(acc.balance),
+    o_cooc: finishKeepRuleAcc(acc.o_cooc),
+    all: finishKeepRuleAcc(acc.all),
+    clean: finishKeepRuleAcc(acc.clean),
+  };
+}
+
+/**
+ * 伺服器鎖定且已開獎的擂台紀錄：各保牌搭配、合併保牌與保牌扣殺牌的出現期數、開出率與至少中 1 顆比例。
+ */
+export function keepStats(entries, drawMap, kmByIssue = {}) {
+  const acc = emptyKeepStatsAcc();
+  for (const e of entries || []) {
+    if (!e || !entryCounts(e)) continue;
+    const draw = drawMap instanceof Map ? drawMap.get(e.drawDate) : drawMap?.[e.drawDate];
+    if (!draw?.numbers) continue;
+    const prev = prevDrawBefore(e.drawDate, drawMap);
+    const issue = draw.issue || issueOnDate(e.drawDate, drawMap);
+    const km = kmPicksOf(issue, kmByIssue);
+    const killAll = killPicks(e.picks, prev?.numbers || [], km).all;
+    addKeepStatsDay(acc, e.picks, killAll, draw.numbers);
+  }
+  return finishKeepStatsAcc(acc);
 }
 
 /** 開獎後：殺中（沒開）與破功（開出來）的號碼。 */
