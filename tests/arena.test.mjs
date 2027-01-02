@@ -736,13 +736,25 @@ console.log('kill rand ok');
   assert.deepEqual(A.keepSignalOf({ o_hotcold: [12, 13, 14, 15], neighbor: [12, 13, 20, 21] }, [13]), { active: true, cleanKeep: [12] });
   assert.deepEqual(A.keepSignalOf({ o_hotcold: [12, 13, 14, 15], neighbor: [12, 20, 21, 22] }, [12]), { active: false, cleanKeep: [] });
 
-  // 前 3 強共識＋保牌＋避殺牌 & 保牌一膽拖四
+  // 前 3 強共識＋保牌＋避殺牌（含混合共現補位） & 保牌一膽拖三
   const p3 = A.top3ConsensusPicks(
     { o_hotcold: [12, 13, 14, 15], neighbor: [12, 20, 21, 22], balance: [20, 21, 23, 24], hot30: [20, 25, 26, 27] },
     ['neighbor', 'balance', 'hot30'],
     [21],
   );
   assert.deepEqual(p3, [12, 20, 22, 23]);
+  const p3Hyb = A.top3ConsensusPicks(
+    { o_hotcold: [12, 13, 14, 15], neighbor: [12, 20, 21, 22], balance: [20, 21, 23, 24], hot30: [20, 25, 26, 27] },
+    ['neighbor', 'balance', 'hot30'],
+    [21],
+    [
+      [12, 35, 36, 37, 38],
+      [12, 35, 36, 39, 1],
+      [12, 35, 2, 3, 4],
+    ],
+  );
+  assert.equal(p3Hyb.length, 4);
+  assert.ok(p3Hyb.includes(12) && p3Hyb.includes(20) && p3Hyb.includes(35), '混合補位應保留保牌 12，並納入高票 20 與高共現 35');
   const wh = A.keepAnchorWheelPicks(
     { o_hotcold: [12, 13, 14, 15], neighbor: [12, 13, 20, 21], balance: [20, 22, 23, 24] },
     ['neighbor', 'balance'],
@@ -750,9 +762,9 @@ console.log('kill rand ok');
     { 12: 2, 13: 4 },
   );
   assert.equal(wh.anchor, 13, '取最深色保牌當膽');
-  assert.equal(wh.drag.length, 4);
+  assert.equal(wh.drag.length, 3);
   assert.ok(!wh.drag.includes(13) && !wh.drag.includes(21));
-  assert.equal(wh.pairs.length, 4);
+  assert.equal(wh.pairs.length, 3);
   assert.equal(A.keepAnchorWheelPicks({ o_hotcold: [1, 2, 3, 4], neighbor: [1, 5, 6, 7] }, ['neighbor'], [1]), null);
   const whCooc = A.keepAnchorWheelPicks(
     { o_hotcold: [12, 13, 14, 15], neighbor: [12, 13, 20, 21], balance: [20, 22, 23, 24] },
@@ -767,7 +779,7 @@ console.log('kill rand ok');
     ],
   );
   assert.equal(whCooc.anchor, 13);
-  assert.deepEqual(whCooc.drag, [31, 32, 33, 34], '共現拖碼應避開殺牌 30，依共現次數挑前 4 碼');
+  assert.deepEqual(whCooc.drag, [31, 32, 33], '共現拖碼應避開殺牌 30，依共現次數挑前 3 碼');
 
   const t3h = A.top3ConsensusHistory(entries, map, rd('k3km8000_picks.json').picks);
   assert.equal(t3h.days, settledCount - A.CHAMP_DAYS);
@@ -776,7 +788,7 @@ console.log('kill rand ok');
   assert.equal(t3h.signal.dist.reduce((a, b) => a + b, 0), t3h.signal.sets);
   const kwh = A.keepAnchorWheelHistory(entries, map, rd('k3km8000_picks.json').picks);
   assert.equal(kwh.days, cnk.signal.days);
-  assert.equal(kwh.pairs, kwh.days * 4);
+  assert.equal(kwh.pairs, kwh.days * 3);
   assert.equal(kwh.cost, kwh.pairs * 25);
   assert.equal(kwh.win, kwh.pairHits * 1125);
 }

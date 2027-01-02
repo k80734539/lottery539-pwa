@@ -711,10 +711,15 @@ function championCard(date, localEntry) {
   const dateRange = `${shortDate(ch.dates[0])} ～ ${shortDate(ch.dates[ch.dates.length - 1])}`;
   const topIds = ch.rows.slice(0, 5).map(r => r.id);
   const sig = e?.picks ? A.keepSignalOf(e.picks, killAll) : { active: false, cleanKeep: [] };
-  const sigTag = e?.picks ? (sig.active ? '<span class="tag ok">🔥 建議出手</span>' : '<span class="tag">⏸️ 今日觀望</span>') : '';
-  const sigNote = !e?.picks ? '' : sig.active
-    ? `<div class="alert info" id="champ-signal" style="margin:6px 0">🔥 <b>今日建議出手</b>：有「保牌扣殺牌」<b>${sig.cleanKeep.map(pad2).join('、')}</b>。</div>`
-    : `<div class="small-print" id="champ-signal" style="margin:4px 0 6px">⏸️ 今日觀望：今天沒有「保牌扣殺牌」，想省本金可先略過。</div>`;
+  const isStrong = sig.cleanKeep.length >= 2;
+  const sigTag = !e?.picks ? '' : isStrong
+    ? `<span class="tag ok">🔥🔥 強訊號（${sig.cleanKeep.length} 顆保牌）</span>`
+    : sig.active ? '<span class="tag ok">🔥 建議出手</span>' : '<span class="tag">⏸️ 今日觀望</span>';
+  const sigNote = !e?.picks ? '' : isStrong
+    ? `<div class="alert info" id="champ-signal" style="margin:6px 0">🔥🔥 <b>今日強訊號</b>：有 ${sig.cleanKeep.length} 顆「保牌扣殺牌」<b>${sig.cleanKeep.map(pad2).join('、')}</b>。</div>`
+    : sig.active
+      ? `<div class="alert info" id="champ-signal" style="margin:6px 0">🔥 <b>今日建議出手</b>：有「保牌扣殺牌」<b>${sig.cleanKeep.map(pad2).join('、')}</b>。</div>`
+      : `<div class="small-print" id="champ-signal" style="margin:4px 0 6px">⏸️ 今日觀望：今天沒有「保牌扣殺牌」，想省本金可先略過。</div>`;
   const one = id => {
     const row = ch.rows.find(r => r.id === id);
     const picks = e?.picks?.[id];
@@ -749,16 +754,22 @@ function comboPicksCard(date, localEntry) {
   const keepAll = A.keepShadesOf(e.picks, keepRates);
   const top3Ids = ch.rows.slice(0, 3).map(r => r.id);
   const top5Ids = ch.rows.slice(0, 5).map(r => r.id);
-  const p3 = A.top3ConsensusPicks(e.picks, top3Ids, killAll);
+  const pastDraws = drawChrono.filter(d => d.date < date);
+  const p3 = A.top3ConsensusPicks(e.picks, top3Ids, killAll, pastDraws);
   const p3Combos = A.pairCombos(p3);
   const sig = A.keepSignalOf(e.picks, killAll);
-  const p3Badge = sig.active ? '<span class="tag ok">🔥 今日建議出手</span>' : '<span class="tag">⏸️ 今日觀望</span>';
-  const p3Tip = sig.active
-    ? `今天有保牌扣殺牌（${sig.cleanKeep.map(pad2).join('、')}），屬於「前 3 強出手日」。`
-    : '今天沒有「保牌扣殺牌」，若只挑出手日可先跳過。';
-  const wheel = A.keepAnchorWheelPicks(e.picks, top5Ids, killAll, keepAll, drawChrono.filter(d => d.date < date));
+  const isStrong = sig.cleanKeep.length >= 2;
+  const p3Badge = isStrong
+    ? `<span class="tag ok">🔥🔥 強訊號（${sig.cleanKeep.length} 顆保牌）</span>`
+    : sig.active ? '<span class="tag ok">🔥 今日建議出手</span>' : '<span class="tag">⏸️ 今日觀望</span>';
+  const p3Tip = isStrong
+    ? `今天有 ${sig.cleanKeep.length} 顆保牌扣殺牌（${sig.cleanKeep.map(pad2).join('、')}），空位採「前 3 強投票＋近 300 期共現」混合補滿。`
+    : sig.active
+      ? `今天有保牌扣殺牌（${sig.cleanKeep.map(pad2).join('、')}），空位採「前 3 強投票＋近 300 期共現」混合補滿。`
+      : '今天沒有「保牌扣殺牌」，若只挑出手日可先跳過。';
+  const wheel = A.keepAnchorWheelPicks(e.picks, top5Ids, killAll, keepAll, pastDraws);
   const wheelHtml = wheel
-    ? `<div class="small-print">取最強藍底保牌當「膽」，拖近 300 期最常一起開出的非殺牌前 4 碼（共 4 注二合・NT$100）。</div>
+    ? `<div class="small-print">取最強藍底保牌當「膽」，拖近 300 期最常一起開出的非殺牌前 3 碼（共 3 注二合・NT$75）。</div>
       <div class="row between" style="margin-top:6px"><span class="row" style="gap:6px"><span class="small-print">膽</span>${strategyBallsHtml([wheel.anchor], { small: true, kill: killAll, keep: keepAll })}<span class="small-print">拖</span>${strategyBallsHtml(wheel.drag, { small: true, kill: killAll, keep: keepAll })}</span>
         <button class="small" data-act="copynums" data-nums="${wheel.pairs.map(A.fmtCombo).join('\n')}">📋 複製</button></div>
       <div class="row" style="flex-wrap:wrap;gap:6px 4px;margin-top:6px">${wheel.pairs.map(c => `<span class="tag" style="font-size:15px;padding:4px 10px">${A.fmtCombo(c)}</span>`).join('')}</div>`
@@ -769,7 +780,7 @@ function comboPicksCard(date, localEntry) {
     <div class="row between" style="margin-top:6px">${strategyBallsHtml(p3, { small: true, kill: killAll, keep: keepAll })}<button class="small" data-act="copynums" data-nums="${L.fmtNums(p3)}">📋 複製</button></div>
     <div class="row" style="flex-wrap:wrap;gap:6px 4px;margin-top:6px">${p3Combos.map(c => `<span class="tag" style="font-size:15px;padding:4px 10px">${A.fmtCombo(c)}</span>`).join('')}</div>
     <hr style="border:0;border-top:1px solid var(--line);margin:12px 0">
-    <h2 style="margin:0 0 4px">🎯 保牌一膽拖四（省錢版・NT$100）</h2>
+    <h2 style="margin:0 0 4px">🎯 保牌一膽拖三（省錢版・NT$75）</h2>
     ${wheelHtml}
   </div>`;
 }
@@ -967,7 +978,7 @@ function btLeaderCard(bt) {
     ${csig && csig.sets ? `<div class="small-print astats-note">🔥 只買建議出手日模擬 6 注二合（NT$150／組）：投入 ${L.money(csig.pairCost)}、獎金 ${L.money(csig.pairWin)}、淨損益 <b class="${csig.pairNet >= 0 ? 'pos' : 'neg'}">${signedMoney(csig.pairNet)}</b>。</div>` : ''}
     ${t3 && t3.sets ? `<div class="small-print astats-note">🤝 前 3 強共識模擬 6 注二合（NT$150／組）：投入 ${L.money(t3.pairCost)}、獎金 ${L.money(t3.pairWin)}、淨損益 <b class="${t3.pairNet >= 0 ? 'pos' : 'neg'}">${signedMoney(t3.pairNet)}</b>。</div>` : ''}
     ${t3s && t3s.sets ? `<div class="small-print astats-note">🤝🔥 前 3 強共識（僅出手日）模擬 6 注二合（NT$150／組）：投入 ${L.money(t3s.pairCost)}、獎金 ${L.money(t3s.pairWin)}、淨損益 <b class="${t3s.pairNet >= 0 ? 'pos' : 'neg'}">${signedMoney(t3s.pairNet)}</b>。</div>` : ''}
-    ${kw && kw.days ? `<div class="small-print astats-note">🎯 保牌一膽拖四（近300期共現・NT$100／期）：出手 ${kw.days} 期、膽碼中 ${kw.anchorHits} 次、二合中 ${kw.pairHits} 注，投入 ${L.money(kw.cost)}、獎金 ${L.money(kw.win)}（<b class="${kw.net >= 0 ? 'pos' : 'neg'}">${signedMoney(kw.net)}</b>）。</div>` : ''}
+    ${kw && kw.days ? `<div class="small-print astats-note">🎯 保牌一膽拖三（近300期共現・NT$75／期）：出手 ${kw.days} 期、膽碼中 ${kw.anchorHits} 次、二合中 ${kw.pairHits} 注，投入 ${L.money(kw.cost)}、獎金 ${L.money(kw.win)}（<b class="${kw.net >= 0 ? 'pos' : 'neg'}">${signedMoney(kw.net)}</b>）。</div>` : ''}
     ${fc && fc.days ? `<div class="small-print astats-note">🎯 今日重點模擬二合 1 注（NT$25／期）：投入 ${L.money(fc.pairCost)}、獎金 ${L.money(fc.pairWin)}（<b class="${fc.pairNet >= 0 ? 'pos' : 'neg'}">${signedMoney(fc.pairNet)}</b>）；三合 1 注（NT$25／期）：投入 ${L.money(fc.tripCost)}、獎金 ${L.money(fc.tripWin)}（<b class="${fc.tripNet >= 0 ? 'pos' : 'neg'}">${signedMoney(fc.tripNet)}</b>）。</div>` : ''}
   </div>`;
 }
@@ -996,7 +1007,9 @@ function championStatsCard() {
     const dayKill = killOf(row.date, row.picks).all;
     const dayKeep = A.keepShadesOf(row.picks, keepRatesOf(row.date));
     const nkRow = nkByDate.get(row.date);
-    const sigBadge = nkRow?.signal ? ' <span class="tag ok">🔥 建議出手</span>' : '';
+    const sigBadge = nkRow?.cleanKeep?.length >= 2
+      ? ' <span class="tag ok">🔥🔥 強訊號</span>'
+      : nkRow?.signal ? ' <span class="tag ok">🔥 建議出手</span>' : '';
     const itemHtml = row.items.map((it, idx) => {
       const nkIt = nkRow?.items?.[idx];
       const nkBlock = nkIt && nkIt.removed.length
@@ -1039,8 +1052,8 @@ function wheelStatsCard() {
   const src = serverArena.length ? serverArena : S.state.arena.entries.filter(x => x.source === 'server');
   const kw = A.keepAnchorWheelHistory(src, drawMap, kmPickMap(), { settings: H.DEFAULT_SETTINGS });
   if (!kw.days) {
-    return `<div class="card" id="wheel-stats"><h2>🎯 保牌一膽拖四戰績（省錢版）</h2>
-      <div class="small-print">只在有「保牌扣殺牌」的日子出手，取最強藍底保牌當膽、拖近 300 期最常一起開出的非殺牌 4 碼（一天 4 注二合・NT$100）。還沒有已開獎紀錄。</div></div>`;
+    return `<div class="card" id="wheel-stats"><h2>🎯 保牌一膽拖三戰績（省錢版）</h2>
+      <div class="small-print">只在有「保牌扣殺牌」的日子出手，取最強藍底保牌當膽、拖近 300 期最常一起開出的非殺牌 3 碼（一天 3 注二合・NT$75）。還沒有已開獎紀錄。</div></div>`;
   }
   const recent = kw.rows.slice(0, 15);
   const histHtml = recent.map(row => `<div class="kill-hist-item">
@@ -1049,8 +1062,8 @@ function wheelStatsCard() {
     <div class="row" style="margin:6px 0 4px"><span class="small-print">開獎</span>${balls(row.draw, { small: true, draw: true })}</div>
     <div class="row" style="gap:6px"><span class="small-print">膽</span>${balls([row.anchor], { small: true, hit: row.anchorHit ? [row.anchor] : [] })}<span class="small-print">拖</span>${balls(row.drag, { small: true, hit: row.hitDrags })}</div>
   </div>`).join('');
-  return `<div class="card" id="wheel-stats"><h2>🎯 保牌一膽拖四戰績（近300期共現・NT$100）</h2>
-    <div class="small-print">只在有「保牌扣殺牌」的日子出手，取最強 1 顆保牌當膽，拖近 300 期最常一起開出的非殺牌前 4 碼。</div>
+  return `<div class="card" id="wheel-stats"><h2>🎯 保牌一膽拖三戰績（近300期共現・NT$75）</h2>
+    <div class="small-print">只在有「保牌扣殺牌」的日子出手，取最強 1 顆保牌當膽，拖近 300 期最常一起開出的非殺牌前 3 碼。</div>
     <div class="tiles" style="margin-top:8px">
       <div class="tile">出手期數<b>${kw.days} 期</b></div>
       <div class="tile">膽碼命中<b>${kw.anchorHits}/${kw.days}（${Math.round(kw.anchorHits / kw.days * 100)}%）</b></div>
