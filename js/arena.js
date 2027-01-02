@@ -1171,16 +1171,27 @@ export function kmPicksOf(issue, kmByIssue) {
   return nums.length ? nums : null;
 }
 
-/** 短期趨勢與短期趨勢（原版）都選到的號碼。 */
+/** 殺牌撞號組合：兩策略都選到的號碼列入短期趨勢撞號。 */
+export const KILL_PAIRS = [
+  ['momentum', 'o_trend'],
+  ['momentum', 'o_cooc'],
+  ['o_trend', 'o_votes'],
+];
+
+/** 殺牌撞號：任一殺牌組合兩策略都選到的號碼。 */
 export function trendOverlapOf(picks) {
-  const a = new Set(uniqSort(picks?.momentum));
-  return uniqSort(picks?.o_trend).filter(n => a.has(n));
+  const out = new Set();
+  for (const [a, b] of KILL_PAIRS) {
+    const left = new Set(uniqSort(picks?.[a]));
+    for (const n of uniqSort(picks?.[b])) if (left.has(n)) out.add(n);
+  }
+  return uniqSort([...out]);
 }
 
 /**
  * 某一期的殺牌號碼。
  * prev：上期開過的號碼；zero：擂台 0 票；kmOverlap：KM 報號且被 ≥3 個策略選到；
- * trendOverlap：兩個短期趨勢都選；all：合併去重。
+ * trendOverlap：短期趨勢撞號；all：合併去重。
  */
 export function killPicks(picks, prevDraw, kmPicks) {
   const prev = uniqSort(Array.isArray(prevDraw) ? prevDraw : prevDraw?.numbers);
@@ -1205,16 +1216,19 @@ export function killAllOnDate(date, entries, drawMap, kmByIssue = {}) {
   return killPicks(e.picks, prev?.numbers || [], km).all;
 }
 
+export const KEEP_PARTNERS = [
+  { id: 'neighbor', name: '鄰號' },
+  { id: 'balance', name: '區間均衡' },
+  { id: 'o_cooc', name: '共現模型（原版）' },
+  { id: 'dropprev', name: '扣上期擂台高票' },
+];
+
 /**
- * 某一期的保牌號碼：冷熱混合（原版）選到，且鄰號、區間均衡、共現模型（原版）至少一個也選到。
+ * 某一期的保牌號碼：冷熱混合（原版）選到，且任一搭配策略也選到。
  */
 export function keepPicks(picks) {
   const base = new Set(uniqSort(picks?.o_hotcold));
-  const others = new Set([
-    ...uniqSort(picks?.neighbor),
-    ...uniqSort(picks?.balance),
-    ...uniqSort(picks?.o_cooc),
-  ]);
+  const others = new Set(KEEP_PARTNERS.flatMap(p => uniqSort(picks?.[p.id])));
   return uniqSort([...base].filter(n => others.has(n)));
 }
 
@@ -1224,12 +1238,6 @@ export function keepAllOnDate(date, entries) {
   if (!e) return [];
   return keepPicks(e.picks);
 }
-
-export const KEEP_PARTNERS = [
-  { id: 'neighbor', name: '鄰號' },
-  { id: 'balance', name: '區間均衡' },
-  { id: 'o_cooc', name: '共現模型（原版）' },
-];
 
 /** 冷熱混合（原版）與某一個搭配策略都選到的號碼。 */
 export function keepPartnerOverlap(picks, partnerId) {
@@ -1264,7 +1272,7 @@ export function keepPartnerRates(beforeDate, entries, drawMap) {
   return out;
 }
 
-/** 依當天三個搭配策略的命中率高低，排出 1～4 的藍色深淺（越高越深）。 */
+/** 依當天各搭配策略的命中率高低，排出 1～4 的藍色深淺（越高越深）。 */
 export function keepPartnerShadeLevels(rates = {}) {
   const rows = KEEP_PARTNERS
     .map(p => ({ id: p.id, n: rates[p.id]?.n || 0, rate: rates[p.id]?.rate }))
@@ -1275,7 +1283,8 @@ export function keepPartnerShadeLevels(rates = {}) {
     if (uniq.length === 1) return 2;
     const i = uniq.indexOf(rate);
     if (uniq.length === 2) return i === 0 ? 1 : 4;
-    return [1, 3, 4][i] || 1;
+    if (uniq.length === 3) return [1, 3, 4][i] || 1;
+    return Math.min(4, i + 1);
   };
   return Object.fromEntries(KEEP_PARTNERS.map(p => [p.id, rows.some(r => r.id === p.id) ? levelOf(rates[p.id].rate) : 1]));
 }
@@ -1297,7 +1306,8 @@ export function keepShadesOf(picks, rates) {
 
 export function keepRateLegendText(rates = {}) {
   const pct = r => (r?.n ? `${Math.round(r.rate * 100)}%（${r.n}顆）` : '—');
-  return `跟鄰號撞號 ${pct(rates.neighbor)}、區間均衡 ${pct(rates.balance)}、共現模型（原版） ${pct(rates.o_cooc)}，顏色越深命中率越高`;
+  const bits = KEEP_PARTNERS.map((p, i) => `${i === 0 ? `跟${p.name}撞號` : p.name} ${pct(rates[p.id])}`);
+  return `${bits.join('、')}，顏色越深命中率越高`;
 }
 
 /** 該日保牌深淺。沒有擂台選號時回空物件。 */
@@ -1330,9 +1340,7 @@ function finishKeepRuleAcc(r) {
 }
 function emptyKeepStatsAcc() {
   return {
-    neighbor: emptyKeepRuleAcc(),
-    balance: emptyKeepRuleAcc(),
-    o_cooc: emptyKeepRuleAcc(),
+    ...Object.fromEntries(KEEP_PARTNERS.map(p => [p.id, emptyKeepRuleAcc()])),
     all: emptyKeepRuleAcc(),
     clean: emptyKeepRuleAcc(),
   };
@@ -1347,9 +1355,7 @@ function addKeepStatsDay(acc, picks, killAll, drawNums) {
 }
 function finishKeepStatsAcc(acc) {
   return {
-    neighbor: finishKeepRuleAcc(acc.neighbor),
-    balance: finishKeepRuleAcc(acc.balance),
-    o_cooc: finishKeepRuleAcc(acc.o_cooc),
+    ...Object.fromEntries(KEEP_PARTNERS.map(p => [p.id, finishKeepRuleAcc(acc[p.id])])),
     all: finishKeepRuleAcc(acc.all),
     clean: finishKeepRuleAcc(acc.clean),
   };

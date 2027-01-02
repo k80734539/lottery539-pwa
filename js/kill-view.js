@@ -4,7 +4,7 @@ import { killOutcome, killOutcomeText, keepRateLegendText } from './arena.js';
 /** 策略選號圖例：綠底＝這顆撞到該期殺牌。 */
 export const KILL_OVERLAP_LEGEND = '綠底＝撞到今日殺牌';
 export const KILL_OVERLAP_LEGEND_SETTLED = '綠底＝撞到該期殺牌；黃底＝有開出';
-export const KEEP_OVERLAP_LEGEND = '藍色：保牌，冷熱混合（原版）跟鄰號／區間均衡／共現模型（原版）撞號';
+export const KEEP_OVERLAP_LEGEND = '藍色：保牌，冷熱混合（原版）跟鄰號／區間均衡／共現模型（原版）／扣上期擂台高票撞號';
 
 export function keepLegendLinesHtml(rates) {
   const rateLine = rates ? `<div class="small-print kill-overlap-legend">${keepRateLegendText(rates)}</div>` : '';
@@ -107,7 +107,7 @@ export function todayKillHtml(k, drawNums, keepNums = [], keepMeta = {}) {
     <div class="small-print">綠色＝沒開（殺中），紅色＝開出來（破功）</div>` : ''}
     ${row(`上期開過（${k.prev.length} 顆）`, k.prev)}
     ${row(`擂台 0 票（${k.zero.length} 顆）`, k.zero)}
-    ${row(`兩個短期趨勢都選（${(k.trendOverlap || []).length} 顆）`, k.trendOverlap || [])}
+    ${row(`短期趨勢撞號（${(k.trendOverlap || []).length} 顆）`, k.trendOverlap || [])}
     ${kmKillRowHtml(k, shown)}
     ${keepRowHtml(keepNums, shown, keepMeta)}</div>`;
 }
@@ -133,7 +133,7 @@ export function killHistBlockHtml(item, { latest = false } = {}) {
     <div class="kill-hist-draw"><span class="small-print">開獎</span>${drawBallsHtml(drawNums)}</div>
     ${row(`上期開過（${k.prev.length} 顆）`, k.prev)}
     ${row(`擂台 0 票（${k.zero.length} 顆）`, k.zero)}
-    ${row(`兩個短期趨勢都選（${(k.trendOverlap || []).length} 顆）`, k.trendOverlap || [])}
+    ${row(`短期趨勢撞號（${(k.trendOverlap || []).length} 顆）`, k.trendOverlap || [])}
     ${kmKillRowHtml(k, drawNums, { withOutcome: true })}
     ${keepRowHtml(item.keep || [], drawNums, { shades: item.keepShades, rates: item.keepRates })}
     <div class="kill-hist-sum">${sum}</div></div>`;
