@@ -321,9 +321,13 @@ function killOf(date, picks) {
   return A.killPicks(picks, prev?.numbers || [], km);
 }
 function arenaEntriesForKill() {
-  const local = S.state.arena?.entries || [];
-  const seen = new Set(local.map(e => e.drawDate));
-  return [...local, ...serverArena.filter(e => e && !seen.has(e.drawDate))];
+  const srv = serverArena || [];
+  const seen = new Set(srv.map(e => e.drawDate));
+  const local = (S.state.arena?.entries || []).filter(e => e && !seen.has(e.drawDate));
+  return [...srv, ...local];
+}
+function arenaEntryForDate(date) {
+  return (serverArena || []).find(x => x.drawDate === date) || (S.state.arena?.entries || []).find(x => x.drawDate === date);
 }
 function killAllOf(date) {
   if (!date) return [];
@@ -790,7 +794,7 @@ function killSummaryRowsHtml(rows) {
 function renderKillTab() {
   if (!trackData && !trackLoading) loadTrack();
   const date = L.nextDrawDate();
-  const e = S.state.arena.entries.find(x => x.drawDate === date);
+  const e = arenaEntryForDate(date);
   const todayDraw = e && drawMap.get(date);
   const kill = e?.picks ? killOf(date, e.picks) : null;
   const killAll = kill?.all || [];
@@ -858,7 +862,7 @@ function renderArena() {
   let body = '';
   if (arenaTab === 'today') {
     const date = L.nextDrawDate();
-    const e = S.state.arena.entries.find(x => x.drawDate === date);
+    const e = arenaEntryForDate(date);
     const todayDraw = e && drawMap.get(date);
     const rates = e ? rateById() : {};
     const todayList = e ? strategiesByRate(Object.keys(e.picks)) : [];
@@ -937,7 +941,7 @@ function onArenaClick(e) {
     t.disabled = true; t.textContent = '計算中…（22 個策略，約 10–20 秒）';
     setTimeout(() => { arenaBt = A.backtestArena(drawChrono, A.WARMUP, kmPickMap()); render(); }, 30);
   } else if (t.dataset.act === 'acopy') {
-    const en = S.state.arena.entries.find(x => x.drawDate === L.nextDrawDate());
+    const en = arenaEntryForDate(L.nextDrawDate());
     if (en) copyText(L.fmtNums(en.picks[t.dataset.id]));
   } else if (t.dataset.act === 'copynums' && t.dataset.nums) {
     copyText(t.dataset.nums);
